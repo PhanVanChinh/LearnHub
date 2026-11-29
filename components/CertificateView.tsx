@@ -14,12 +14,16 @@ export default function CertificateView() {
   const [code, setCode] = useState(initial);
   const [cert, setCert] = useState<Certificate | null | undefined>(initial ? undefined : null);
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false); // chặn gửi đúp ngay trong cùng một tick (state busy cập nhật sau)
 
   const lookup = async (c: string) => {
-    if (!c.trim()) return;
+    if (!c.trim() || inFlight.current) return;
+    inFlight.current = true; setBusy(true);
     setCert(undefined); setError("");
     try { setCert(await certificatesApi.verify(c)); window.history.replaceState(null, "", `${window.location.pathname}?code=${encodeURIComponent(c.trim().toUpperCase())}`); }
     catch (e) { setCert(null); setError((e as ApiError).message); }
+    finally { inFlight.current = false; setBusy(false); }
   };
   useEffect(() => { if (initial) void lookup(initial); }, [initial]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -30,11 +34,11 @@ export default function CertificateView() {
       <div className="mx-auto max-w-3xl">
         <h1 className="text-2xl font-bold text-slate-900">Chứng nhận hoàn thành</h1>
         <form onSubmit={submit} className="mt-4 flex gap-2">
-          <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Nhập mã, ví dụ LH-CERT-7K3M9PQ2" aria-label="Mã chứng nhận" className="input font-mono uppercase" />
-          <button type="submit" className="btn-primary shrink-0">Xác thực</button>
+          <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Nhập mã, ví dụ LH-CERT-7K3M9PQ2" aria-label="Mã chứng nhận" className="input font-mono uppercase" disabled={busy} />
+          <button type="submit" disabled={busy} className="btn-primary shrink-0 disabled:opacity-60">{busy ? "Đang kiểm tra…" : "Xác thực"}</button>
         </form>
         {error && <p role="alert" className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
-        {cert === undefined && initial && <div className="mt-6 aspect-[1.414] animate-pulse rounded-2xl bg-slate-100" />}
+        {cert === undefined && <div className="mt-6 aspect-[1.414] animate-pulse rounded-2xl bg-slate-100" aria-busy="true" aria-label="Đang tra cứu chứng nhận" />}
         {cert && <CertificateCard cert={cert} />}
         {cert === null && !error && (
           <p className="mt-6 text-sm text-slate-500">Nhập mã in trên chứng nhận để kiểm tra tính hợp lệ. Mã có dạng LH-CERT- theo sau 8 ký tự.</p>
