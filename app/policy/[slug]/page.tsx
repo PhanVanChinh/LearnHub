@@ -13,7 +13,7 @@ const UPDATED = "18/09/2026";
 const policies: Record<string, Policy> = {
   privacy: {
     title: "Chính sách bảo mật & dữ liệu cá nhân",
-    updated: UPDATED,
+    updated: "29/11/2026", // mục 7: mô tả lại cách lưu phiên (cookie httpOnly + bộ nhớ tab, không còn token trong localStorage)
     intro: `${site.name} tôn trọng quyền riêng tư của bạn. Chính sách này mô tả dữ liệu chúng tôi thu thập, mục đích sử dụng, thời gian lưu và quyền của bạn theo Nghị định 13/2023/NĐ-CP về bảo vệ dữ liệu cá nhân.`,
     sections: [
       { h: "1. Dữ liệu chúng tôi thu thập", items: [
@@ -60,7 +60,8 @@ const policies: Record<string, Policy> = {
       ]},
       { h: "7. Cookie và lưu trữ trên trình duyệt", items: [
         "Chúng tôi không dùng cookie theo dõi hay phân tích hành vi.",
-        "Trình duyệt của bạn lưu token đăng nhập (localStorage) để giữ phiên; đăng xuất sẽ xóa token này.",
+        "Phiên đăng nhập: máy chủ đặt một cookie httpOnly chứa mã làm mới phiên (hạn 30 ngày, chỉ gửi tới địa chỉ xác thực của backend, mã JavaScript trên trang không đọc được). Mã truy cập ngắn hạn chỉ nằm trong bộ nhớ của tab và mất khi đóng tab. Đăng xuất xóa cookie này và thu hồi mã trên máy chủ.",
+        "localStorage chỉ giữ các tùy chọn hiển thị, không chứa dữ liệu cá nhân: cờ 'đang có phiên' để trang biết cần tải lại thông tin tài khoản, cài đặt trình phát nhạc nền, chiều cao dải nhắc xác thực email, đánh dấu khóa học đã xem và đã tắt lời mời đánh giá. Xóa dữ liệu trang web trong trình duyệt sẽ xóa các mục này.",
       ]},
       { h: "8. Bảo mật", items: [
         "Mật khẩu băm bcrypt; phiên đăng nhập bằng JWT có thời hạn, thu hồi được khi đổi mật khẩu hoặc bấm 'Đăng xuất mọi thiết bị'.",
