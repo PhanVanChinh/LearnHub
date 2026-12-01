@@ -99,27 +99,37 @@ def test_course_cover(client, monkeypatch):
     """Ảnh bìa: lưu key, upload kind=cover vào covers/, phục vụ qua /api/media, chặn key ngoài covers/."""
     import io
 
+    from PIL import Image
+
     store = _fake_storage(monkeypatch)
     monkeypatch.setattr(storage, "get", lambda key: (store.get(key, (b"", ""))[0], store.get(key, (b"", "image/png"))[1]))
     admin = _admin(client)
 
+    big = io.BytesIO(); Image.new("RGB", (2400, 1200), "red").save(big, "PNG")  # ảnh gốc to như admin hay tải
     r = client.post("/api/admin/uploads", data={"course_slug": "att-test", "kind": "cover"},
-                    files={"file": ("bia.png", io.BytesIO(b"\x89PNG fake"), "image/png")}, headers=admin)
-    assert r.status_code == 201 and r.json()["key"].startswith("covers/att-test/")
+                    files={"file": ("bia.png", io.BytesIO(big.getvalue()), "image/png")}, headers=admin)
+    assert r.status_code == 201 and r.json()["key"].startswith("covers/att-test/") and r.json()["key"].endswith(".webp")
     key = r.json()["key"]
-    # kind=cover chỉ nhận ảnh
+    # Đã thu nhỏ về cạnh dài 1280 và chuyển WebP, nhẹ hơn hẳn ảnh gốc
+    stored, stored_type = store[key]
+    assert stored_type == "image/webp" and r.json()["content_type"] == "image/webp"
+    shrunk = Image.open(io.BytesIO(stored))
+    assert shrunk.format == "WEBP" and shrunk.size == (1280, 640) and len(stored) < len(big.getvalue())
+    # kind=cover chỉ nhận ảnh thật: PDF và file đổi đuôi đều 415
     assert client.post("/api/admin/uploads", data={"course_slug": "att-test", "kind": "cover"},
                        files={"file": ("a.pdf", io.BytesIO(b"%PDF"), "application/pdf")}, headers=admin).status_code == 415
+    assert client.post("/api/admin/uploads", data={"course_slug": "att-test", "kind": "cover"},
+                       files={"file": ("bia.png", io.BytesIO(b"\x89PNG fake"), "image/png")}, headers=admin).status_code == 415
 
     cid = next(c["id"] for c in client.get("/api/admin/courses", params={"q": "att-test"}, headers=admin).json()["items"])
     assert client.patch(f"/api/admin/courses/{cid}", json={"cover": key}, headers=admin).json()["cover"] == key
     assert client.get("/api/courses/att-test").json()["cover"] == key  # public thấy key để dựng URL
     r = client.get(f"/api/media/{key}")
-    assert r.status_code == 200 and r.content == b"\x89PNG fake" and "max-age=86400" in r.headers["cache-control"]
+    assert r.status_code == 200 and r.content == stored and r.headers["content-type"] == "image/webp" and "max-age=86400" in r.headers["cache-control"]
     # Lần sau không gọi S3 nữa (cache trong tiến trình); trình duyệt gửi If-None-Match → 304 không kèm body
     etag = r.headers["etag"]
     monkeypatch.setattr(storage, "get", lambda key: (_ for _ in ()).throw(AssertionError("không được gọi S3 lại cho key đã cache")))
-    assert client.get(f"/api/media/{key}").content == b"\x89PNG fake"
+    assert client.get(f"/api/media/{key}").content == stored
     r304 = client.get(f"/api/media/{key}", headers={"If-None-Match": etag})
     assert r304.status_code == 304 and r304.content == b"" and r304.headers["etag"] == etag
     assert client.get("/api/media/courses/att-test/secret.pdf").status_code == 404  # chỉ phục vụ covers/

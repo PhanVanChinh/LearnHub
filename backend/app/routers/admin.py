@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Reques
 from sqlalchemy import String, func, or_
 from sqlalchemy.orm import Session, contains_eager, joinedload
 
-from .. import audit, schemas, storage
+from .. import audit, images, schemas, storage
 from ..enrollments import ensure_enrollment
 from ..lessons import assign_lesson_ids
 from ..timeutil import to_vn, vn_day_start_utc, vn_today
@@ -275,6 +275,14 @@ async def upload_file(request: Request, file: UploadFile = File(...), course_slu
     if not data:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "File rỗng")
     name = (file.filename or "tai-lieu").strip()[:200]
+    if kind == "cover":
+        # Thu nhỏ + chuyển WebP ngay lúc tải lên: ảnh gốc vài MB không bao giờ tới trình duyệt người học
+        try:
+            data = images.shrink_cover(data)
+        except ValueError as e:
+            raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, str(e))
+        ctype = "image/webp"
+        name = f"{name.rsplit('.', 1)[0] or 'bia'}.webp"
     key = storage.make_key(course_slug, name, prefix="covers" if kind == "cover" else "courses")
     storage.put(key, data, ctype)
     audit.record(db, request, admin, "upload.create", "upload", key, f"Tải lên «{name}» ({len(data) // 1024} KB) cho /{course_slug}")
