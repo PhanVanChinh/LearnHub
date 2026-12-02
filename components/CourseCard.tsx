@@ -20,8 +20,10 @@ function Hl({ text, query }: { text: string; query?: string }) {
   return <>{highlight(text, query).map((p, i) => (p.hit ? <mark key={i} className="rounded bg-amber-100 px-0.5 text-inherit">{p.text}</mark> : p.text))}</>;
 }
 
-export default function CourseCard({ course, action, progress, match, query }: {
+export default function CourseCard({ course, action, progress, match, query, eager = false }: {
   course: Course; action?: Action; progress?: ProgressInfo; match?: Match; query?: string;
+  /** Thẻ ở hàng đầu (trong khung nhìn lúc mở trang): tải ảnh ngay, không lazy, để LCP không phải chờ */
+  eager?: boolean;
 }) {
   const percent = progress && progress.total ? Math.round((progress.completed * 100) / progress.total) : 0;
   const soon = isComingSoon(course.category);
@@ -32,7 +34,7 @@ export default function CourseCard({ course, action, progress, match, query }: {
       <Link href={`/courses/${course.slug}`} aria-label={course.title} className={`relative grid aspect-[16/9] place-items-center bg-gradient-to-br ${course.color}`}>
         {cover ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={cover} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover transition group-hover:scale-105" />
+          <img src={cover} alt="" loading={eager ? "eager" : "lazy"} decoding="async" className="absolute inset-0 h-full w-full object-cover transition group-hover:scale-105" />
         ) : (
           <span aria-hidden="true" className="text-6xl drop-shadow-md transition group-hover:scale-110">{course.emoji}</span>
         )}

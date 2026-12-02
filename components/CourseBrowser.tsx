@@ -126,7 +126,7 @@ export default function CourseBrowser({
         <p className="mt-10 text-center text-slate-500">Không tìm thấy khóa học phù hợp.{q.trim() && " Thử từ khóa ngắn hơn hoặc bỏ dấu."}</p>
       ) : (
         <div className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {visible.map((h) => <CourseCard key={h.course.slug} course={h.course} match={q.trim() ? h.match : undefined} query={q} />)}
+          {visible.map((h, i) => <CourseCard key={h.course.slug} course={h.course} match={q.trim() ? h.match : undefined} query={q} eager={i < 4} />)}
         </div>
       )}
 
