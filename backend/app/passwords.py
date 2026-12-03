@@ -5,7 +5,10 @@ Frontend có bản sao logic ở lib/password.ts để hiển thị tức thời
 import re
 
 MIN_LENGTH = 8
-MAX_LENGTH = 128
+# bcrypt chỉ băm 72 byte đầu và bcrypt>=5 ném lỗi thay vì tự cắt → chặn ở đây (và ở schema) để không thành 500.
+# 72 ký tự Latinh = 72 byte; chữ có dấu tốn 2–3 byte nên còn kiểm tra riêng theo byte bên dưới.
+MAX_LENGTH = 72
+MAX_BYTES = 72
 
 # Danh sách ngắn các mật khẩu quá phổ biến (so khớp không phân biệt hoa thường)
 COMMON_PASSWORDS = {
@@ -22,6 +25,8 @@ def password_issues(password: str, email: str | None = None) -> list[str]:
         issues.append(f"Mật khẩu phải có ít nhất {MIN_LENGTH} ký tự")
     if len(password) > MAX_LENGTH:
         issues.append(f"Mật khẩu tối đa {MAX_LENGTH} ký tự")
+    elif len(password.encode("utf-8")) > MAX_BYTES:
+        issues.append(f"Mật khẩu quá dài: tối đa {MAX_BYTES} byte (chữ có dấu tính 2–3 byte, hãy rút ngắn)")
     if not re.search(r"[A-Za-z]", password):
         issues.append("Mật khẩu phải có ít nhất một chữ cái")
     if not re.search(r"\d", password):
