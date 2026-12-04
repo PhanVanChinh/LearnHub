@@ -1,6 +1,12 @@
 // Bản sao quy tắc mật khẩu của backend/app/passwords.py để hiển thị tức thời trên form.
 // Backend vẫn kiểm tra lại; nếu sửa quy tắc hãy sửa cả hai nơi.
 export const PASSWORD_MIN = 8;
+// bcrypt chỉ nhận 72 byte: 72 ký tự Latinh, nhưng chữ có dấu tốn 2–3 byte nên đo cả hai.
+export const PASSWORD_MAX = 72;
+
+const utf8Bytes = (s: string) => new TextEncoder().encode(s).length;
+/** Vượt 72 ký tự hoặc 72 byte (chữ có dấu) → backend sẽ trả 422. */
+export const passwordTooLong = (pw: string) => pw.length > PASSWORD_MAX || utf8Bytes(pw) > PASSWORD_MAX;
 
 const COMMON = new Set([
   "12345678", "123456789", "1234567890", "password", "password1", "password123", "qwerty123", "qwertyuiop",
@@ -13,8 +19,13 @@ export type Rule = { key: string; label: string; ok: boolean };
 /** Danh sách quy tắc kèm trạng thái đạt/chưa đạt — dùng cho checklist trên form. */
 export function passwordRules(pw: string, email = ""): Rule[] {
   const local = email.split("@")[0]?.trim().toLowerCase() ?? "";
+  const tooLong = passwordTooLong(pw);
+  // Đủ ký tự nhưng vượt byte (toàn chữ có dấu) → đổi nhãn để người dùng hiểu vì sao chưa đạt
+  const lenLabel = tooLong && pw.length <= PASSWORD_MAX
+    ? `Quá dài: chữ có dấu tính 2–3 byte, tối đa ${PASSWORD_MAX} byte`
+    : `Từ ${PASSWORD_MIN} đến ${PASSWORD_MAX} ký tự`;
   return [
-    { key: "len", label: `Ít nhất ${PASSWORD_MIN} ký tự`, ok: pw.length >= PASSWORD_MIN },
+    { key: "len", label: lenLabel, ok: pw.length >= PASSWORD_MIN && !tooLong },
     { key: "letter", label: "Có chữ cái", ok: /[A-Za-z]/.test(pw) },
     { key: "digit", label: "Có chữ số", ok: /\d/.test(pw) },
     { key: "common", label: "Không phải mật khẩu phổ biến", ok: pw.length === 0 || !COMMON.has(pw.toLowerCase()) },
@@ -22,7 +33,7 @@ export function passwordRules(pw: string, email = ""): Rule[] {
   ];
 }
 
-export const passwordValid = (pw: string, email = "") => pw.length <= 128 && pw.trim() === pw && passwordRules(pw, email).every((r) => r.ok);
+export const passwordValid = (pw: string, email = "") => pw.trim() === pw && passwordRules(pw, email).every((r) => r.ok);
 
 /** Điểm 0–4 để vẽ thanh độ mạnh. */
 export function passwordStrength(pw: string): { score: 0 | 1 | 2 | 3 | 4; label: string; color: string } {

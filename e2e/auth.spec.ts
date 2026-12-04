@@ -94,3 +94,25 @@ test("tài khoản chưa xác thực: dải nhắc hiện ra không đẩy nội
   expect(after).toBe(before);
   expect(before).toBeGreaterThan(0);
 });
+
+test("đăng ký: mật khẩu quá 72 ký tự / 72 byte → checklist báo chưa đạt, không gửi lên server", async ({ page }) => {
+  await page.goto("/register/");
+  await page.getByLabel("Họ và tên").fill("Dài E2E");
+  await page.getByLabel("Email").fill(uniqueEmail("dai"));
+  const pw = page.getByLabel("Mật khẩu", { exact: true });
+  const lenRule = page.locator("li", { hasText: /ký tự|byte/ }).first();
+  await pw.fill("Abc1" + "x".repeat(68)); // đúng 72 byte → vẫn đạt
+  await expect(lenRule).toContainText("Từ 8 đến 72 ký tự");
+  await expect(lenRule).toHaveClass(/text-emerald/);
+  await pw.fill("Abc1" + "x".repeat(69)); // 73 ký tự
+  await expect(lenRule).not.toHaveClass(/text-emerald/);
+  await pw.fill("Mật1" + "ớ".repeat(40)); // 44 ký tự nhưng ~85 byte → nhãn giải thích
+  await expect(lenRule).toContainText("chữ có dấu tính 2–3 byte");
+  await expect(lenRule).not.toHaveClass(/text-emerald/);
+  await page.getByLabel("Nhập lại mật khẩu").fill("Mật1" + "ớ".repeat(40));
+  await page.getByRole("checkbox").check();
+  // Form còn lỗi phía client → nút gửi bị khóa, không có request lên server
+  await expect(page.getByRole("button", { name: "Đăng ký" })).toBeDisabled();
+  await pw.blur();
+  await expect(page.getByText("Mật khẩu chưa đạt yêu cầu bên dưới")).toBeVisible();
+});
