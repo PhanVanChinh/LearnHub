@@ -1,6 +1,6 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { authApi, Token, tokenStore, tryRefresh, User } from "@/lib/api";
+import { ApiError, authApi, Token, tokenStore, tryRefresh, User } from "@/lib/api";
 
 type Ctx = {
   user: User | null;
@@ -29,7 +29,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     // Access token không lưu trên đĩa → mỗi lần tải trang: có phiên thì lấy token mới từ cookie refresh rồi tải user
     if (!tokenStore.hasSession()) return setLoading(false);
-    tryRefresh().then((ok) => (ok ? authApi.me().then(setUser) : Promise.resolve())).catch(() => tokenStore.clear()).finally(() => setLoading(false));
+    tryRefresh().then((ok) => (ok ? authApi.me().then(setUser) : Promise.resolve()))
+      // /me lỗi 401/403 → phiên không còn dùng được; lỗi tạm thời (5xx, mất mạng) thì giữ phiên để lần sau thử lại
+      .catch((e: ApiError) => { if (e.status === 401 || e.status === 403) tokenStore.clear(); })
+      .finally(() => setLoading(false));
   }, []);
 
   const accept = (t: Token) => { tokenStore.set(t.access_token, t.refresh_token); setUser(t.user); };

@@ -54,7 +54,9 @@ export async function tryRefresh(): Promise<boolean> {
         method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
         body: JSON.stringify(rt ? { refresh_token: rt } : {}),
       });
-      if (!res.ok) { tokenStore.clear(); return false; }
+      // Chỉ 401/403 mới là phiên hết hạn/bị thu hồi → xóa dấu phiên. 5xx, 429, lỗi mạng chỉ là tạm thời:
+      // giữ dấu phiên để lần tải trang / lần 401 sau thử lại, không bắt người dùng đăng nhập lại oan.
+      if (!res.ok) { if (res.status === 401 || res.status === 403) tokenStore.clear(); return false; }
       const t = (await res.json()) as Token;
       tokenStore.set(t.access_token, t.refresh_token);
       return true;

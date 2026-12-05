@@ -116,3 +116,16 @@ test("đăng ký: mật khẩu quá 72 ký tự / 72 byte → checklist báo ch�
   await pw.blur();
   await expect(page.getByText("Mật khẩu chưa đạt yêu cầu bên dưới")).toBeVisible();
 });
+
+test("máy chủ lỗi 503 lúc gia hạn phiên → không bị đăng xuất, lần tải sau vẫn đăng nhập", async ({ page }) => {
+  await loginUi(page, "admin@example.com", "admin123");
+  await expect(page.getByRole("button", { name: /Admin/ })).toBeVisible();
+  await page.route("**/api/auth/refresh", (r) => r.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ detail: "bảo trì" }) }));
+  await page.reload();
+  // lúc này chưa lấy được token → hiện như khách, nhưng dấu phiên trên trình duyệt phải còn
+  await expect(page.getByRole("link", { name: "Đăng nhập" }).first()).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("learnhub_session"))).toBe("1");
+  await page.unroute("**/api/auth/refresh");
+  await page.reload();
+  await expect(page.getByRole("button", { name: /Admin/ })).toBeVisible();
+});
