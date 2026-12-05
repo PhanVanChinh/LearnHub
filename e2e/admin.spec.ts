@@ -62,3 +62,26 @@ test("admin: bảng người dùng có caption, mọi cột có scope và cột 
   }
   await expect(table.getByRole("columnheader", { name: "Thao tác" })).toBeAttached();
 });
+
+test("admin: đổi chỗ dòng trong ô Bài học thì trắc nghiệm đi theo #mã của bài, không dính theo số dòng", async ({ page }) => {
+  await loginUi(page, "admin@example.com", "admin123", "/admin/?tab=courses");
+  await page.getByPlaceholder("Tìm tiêu đề / slug…").fill("trac-nghiem-triet-hoc-mac-lenin");
+  await page.getByRole("row", { name: /trac-nghiem-triet-hoc-mac-lenin/ }).getByRole("button", { name: "Sửa" }).click();
+  const dialog = page.getByRole("dialog");
+  const box = dialog.getByRole("textbox", { name: /^Bài học/ });
+  const lines = (await box.inputValue()).split("\n");
+  expect(lines.length).toBeGreaterThanOrEqual(3);
+  expect(lines[0]).toMatch(/#[a-z0-9]{4,}/); // server đã cấp mã cho từng bài
+  // dãy nút chọn bài của phần trắc nghiệm: bài 1 có 5 câu, bài 3 chưa có trắc nghiệm
+  const quiz = dialog.locator("label", { hasText: "Trắc nghiệm theo bài" });
+  const chip = (n: number) => quiz.locator("button", { hasText: new RegExp(`^${n}\\. `) });
+  await expect(chip(1)).toHaveText(/^1\. Giới thiệu.*5 câu$/);
+  await expect(chip(3)).toHaveText(/^3\. Chương 2/);
+  await expect(chip(3)).not.toHaveText(/câu/);
+  // đưa dòng 3 lên đầu
+  await box.fill([lines[2], lines[0], lines[1], ...lines.slice(3)].join("\n"));
+  await expect(chip(1)).toHaveText(/^1\. Chương 2/);
+  await expect(chip(1)).not.toHaveText(/câu/);
+  await expect(chip(2)).toHaveText(/^2\. Giới thiệu.*5 câu$/);
+  await dialog.getByRole("button", { name: "Hủy" }).click();
+});

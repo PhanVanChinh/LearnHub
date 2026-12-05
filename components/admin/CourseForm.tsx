@@ -48,6 +48,35 @@ const textToLessons = (t: string): Lesson[] =>
     return lesson;
   });
 
+/** `#mã` trên từng dòng của ô "Bài học" (null nếu dòng chưa có mã). */
+const lineIds = (t: string): (string | null)[] =>
+  t.split("\n").map((l) => l.trim()).filter(Boolean).map((line) => {
+    const tok = line.split("|").map((p) => p.trim()).find((p) => /^#[a-z0-9]{4,32}$/i.test(p));
+    return tok ? tok.slice(1).toLowerCase() : null;
+  });
+
+/** Dòng mới thứ j ứng với dòng cũ nào: khớp theo `#mã` trước, dòng chưa khớp thì lấy theo vị trí nếu vị trí đó còn trống
+ *  (cùng quy tắc với backend/app/lessons.py). Nhờ đó chèn/xóa/đổi chỗ dòng không làm trắc nghiệm, nội dung, tệp lệch sang bài khác. */
+export function remapLessonIndex(before: string, after: string): (number | undefined)[] {
+  const old = lineIds(before), next = lineIds(after);
+  const map: (number | undefined)[] = new Array(next.length).fill(undefined);
+  const taken = new Set<number>();
+  next.forEach((id, j) => {
+    const i = id ? old.indexOf(id) : -1;
+    if (i >= 0 && !taken.has(i)) { map[j] = i; taken.add(i); }
+  });
+  next.forEach((_, j) => {
+    if (map[j] === undefined && j < old.length && !taken.has(j)) { map[j] = j; taken.add(j); }
+  });
+  return map;
+}
+
+const remapRecord = <T,>(rec: Record<number, T>, map: (number | undefined)[]): Record<number, T> => {
+  const out: Record<number, T> = {};
+  map.forEach((i, j) => { if (i !== undefined && rec[i] !== undefined) out[j] = rec[i]; });
+  return out;
+};
+
 type Props = { initial?: AdminCourse; onSubmit: (body: CourseInput) => Promise<void>; onCancel: () => void };
 
 export default function CourseForm({ initial, onSubmit, onCancel }: Props) {
@@ -74,6 +103,15 @@ export default function CourseForm({ initial, onSubmit, onCancel }: Props) {
   const [busy, setBusy] = useState(false);
 
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((s) => ({ ...s, [k]: v }));
+  // Sửa ô "Bài học" → dời quiz/nội dung/tệp (và bài đang chọn) theo dòng, vì ba bảng này đang khóa theo chỉ số dòng
+  const onLessonsChange = (next: string) => {
+    const map = remapLessonIndex(f.lessons, next);
+    setQuizText((q) => remapRecord(q, map));
+    setContent((c) => remapRecord(c, map));
+    setAttachments((a) => remapRecord(a, map));
+    setQuizLesson((cur) => { const j = map.indexOf(cur); return j >= 0 ? j : cur; });
+    set("lessons", next);
+  };
   const { ask, dialog } = useDialog();
 
   const submit = async (e: FormEvent) => {
@@ -159,7 +197,7 @@ export default function CourseForm({ initial, onSubmit, onCancel }: Props) {
           <textarea className="input font-mono text-xs" rows={5} value={f.includes} onChange={(e) => set("includes", e.target.value)} />
         </Field>
         <Field label="Bài học" hint="Mỗi dòng: Tiêu đề | Thời lượng | free (học thử) | YouTube ID hoặc link | #mã. Giữ nguyên #mã khi đổi tên hay đổi chỗ bài để học viên không mất tiến độ; chèn, xóa, đổi thứ tự dòng đều được.">
-          <textarea className="input font-mono text-xs" rows={5} value={f.lessons} onChange={(e) => set("lessons", e.target.value)}
+          <textarea className="input font-mono text-xs" rows={5} value={f.lessons} onChange={(e) => onLessonsChange(e.target.value)}
             placeholder={"Giới thiệu | 05:20 | free | aircAruvnKk\nChương 1 | 18:45 | https://youtu.be/aBcDeFgHiJk"} />
         </Field>
       </div>
