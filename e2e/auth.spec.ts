@@ -129,3 +129,17 @@ test("máy chủ lỗi 503 lúc gia hạn phiên → không bị đăng xuất, 
   await page.reload();
   await expect(page.getByRole("button", { name: /Admin/ })).toBeVisible();
 });
+
+test("phiên bị thu hồi giữa chừng (API 401, gia hạn 401) → về trạng thái khách ngay, không còn hiện tên", async ({ page }) => {
+  await loginUi(page, "admin@example.com", "admin123");
+  await expect(page.getByRole("button", { name: /Admin/ })).toBeVisible();
+  const deny = (r: import("@playwright/test").Route) => r.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ detail: "Phiên đăng nhập đã hết hạn" }) });
+  await page.route("**/api/courses/me/enrolled", deny);
+  await page.route("**/api/auth/refresh", deny);
+  await page.getByRole("button", { name: /Admin/ }).click();
+  await page.getByRole("menuitem", { name: "Khóa học của tôi" }).click();
+  await expect(page).toHaveURL(/\/my-courses/);
+  await expect(page.getByRole("link", { name: "Đăng nhập" }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /Admin/ })).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem("learnhub_session"))).toBeNull();
+});

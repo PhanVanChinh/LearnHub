@@ -26,6 +26,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
 
+  // Phiên bị xóa giữa chừng (đổi mật khẩu / đăng xuất mọi thiết bị ở nơi khác, cookie hết hạn) → về trạng thái khách ngay,
+  // thay vì vẫn hiện tên người dùng trong khi mọi request đều 401
+  useEffect(() => tokenStore.onClear(() => setUser(null)), []);
+
   useEffect(() => {
     // Access token không lưu trên đĩa → mỗi lần tải trang: có phiên thì lấy token mới từ cookie refresh rồi tải user
     if (!tokenStore.hasSession()) return setLoading(false);

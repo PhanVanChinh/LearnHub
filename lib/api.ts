@@ -15,6 +15,7 @@ const ls = (fn: () => string | null | void) => { try { return fn() ?? null; } ca
 // Access token CHỈ giữ trong bộ nhớ (mất khi tải lại trang → lấy lại bằng refresh cookie httpOnly). Không còn nằm trong
 // localStorage nên script lạ (XSS) không đọc được token dài hạn; refresh token nằm trong cookie httpOnly do backend đặt.
 let accessToken: string | null = null;
+const clearListeners = new Set<() => void>();
 export const tokenStore = {
   get: () => accessToken,
   /** Refresh token legacy trong localStorage — chỉ có khi backend trả nó trong JSON */
@@ -25,7 +26,13 @@ export const tokenStore = {
     ls(() => localStorage.setItem(SESSION_FLAG, "1"));
     if (refresh) ls(() => localStorage.setItem(REFRESH_KEY, refresh)); else ls(() => localStorage.removeItem(REFRESH_KEY));
   },
-  clear: () => { accessToken = null; ls(() => localStorage.removeItem(REFRESH_KEY)); ls(() => localStorage.removeItem(SESSION_FLAG)); ls(() => localStorage.removeItem("learnhub_token")); },
+  /** Báo cho UI khi phiên bị xóa giữa chừng (refresh trả 401/403 vì bị thu hồi / hết hạn) để bỏ trạng thái "đang đăng nhập". Trả về hàm hủy. */
+  onClear: (fn: () => void) => { clearListeners.add(fn); return () => { clearListeners.delete(fn); }; },
+  clear: () => {
+    accessToken = null;
+    ls(() => localStorage.removeItem(REFRESH_KEY)); ls(() => localStorage.removeItem(SESSION_FLAG)); ls(() => localStorage.removeItem("learnhub_token"));
+    clearListeners.forEach((fn) => fn());
+  },
 };
 
 export type FieldErrors = Record<string, string>;
