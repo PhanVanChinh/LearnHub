@@ -574,6 +574,10 @@ def update_user(user_id: int, payload: schemas.AdminUserUpdate, request: Request
     fields = sorted(data.keys())  # ghi tên trường, không ghi giá trị mật khẩu
     if "password" in data:
         user.hashed_password = hash_password(data.pop("password"))
+        # Như người dùng tự đổi mật khẩu: token/phiên phát hành trước mốc này hết hiệu lực (kẻ đang chiếm tài khoản bị đá ra),
+        # và bỏ khóa đăng nhập tạm để người dùng vào được ngay bằng mật khẩu mới
+        user.password_changed_at = datetime.utcnow()
+        user.failed_login_attempts, user.locked_until = 0, None
     changed = {k: {"from": getattr(user, k), "to": v} for k, v in data.items() if k in ("role", "is_active", "email")}
     for k, v in data.items():
         setattr(user, k, v)

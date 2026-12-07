@@ -29,3 +29,21 @@ def test_long_passwords_rejected_with_422_everywhere(client):
     uid = client.get("/api/auth/me", headers=h).json()["id"]
     r = client.patch(f"/api/admin/users/{uid}", json={"password": LONG_LATIN}, headers=admin)
     assert r.status_code == 422, r.text
+
+
+def test_admin_set_password_revokes_existing_sessions(client):
+    """Admin đặt lại mật khẩu (vd tài khoản bị chiếm) → token/refresh cũ của user hết dùng được, mật khẩu mới đăng nhập được ngay."""
+    r = client.post("/api/auth/register", json={"email": "bichiem@example.com", "full_name": "Bị chiếm", "password": OK_72})
+    assert r.status_code == 201, r.text
+    old = {"Authorization": f"Bearer {r.json()['access_token']}"}
+    old_refresh = r.json()["refresh_token"]
+    assert client.get("/api/auth/me", headers=old).status_code == 200
+    admin = _admin(client)
+    uid = client.get("/api/auth/me", headers=old).json()["id"]
+    r = client.patch(f"/api/admin/users/{uid}", json={"password": "MatKhauMoi2025"}, headers=admin)
+    assert r.status_code == 200, r.text
+    assert client.get("/api/auth/me", headers=old).status_code == 401
+    client.cookies.clear()
+    assert client.post("/api/auth/refresh", json={"refresh_token": old_refresh}).status_code == 401
+    r = client.post("/api/auth/login", json={"email": "bichiem@example.com", "password": "MatKhauMoi2025"})
+    assert r.status_code == 200, r.text

@@ -89,13 +89,17 @@ def test_user_crud(client, admin, user):
     assert r.json()["email"] == "mod@test.vn" and r.json()["role"] == "admin"
     assert client.post("/api/admin/users", json={"email": "mod@test.vn", "full_name": "x", "password": "secret123"}, headers=admin).status_code == 409
 
-    # update: thăng quyền + đổi mật khẩu + khóa
-    r = client.patch(f"/api/admin/users/{uid}", json={"role": "admin", "password": "newpass123"}, headers=admin)
+    # đổi mật khẩu: thử trên mod, vì đổi mật khẩu thu hồi token cũ mà fixture `user` còn dùng ở các test sau
+    r = client.patch(f"/api/admin/users/{mid}", json={"password": "newpass123"}, headers=admin)
+    assert r.status_code == 200, r.text
+    assert client.post("/api/auth/login", json={"email": "mod@test.vn", "password": "newpass123"}).status_code == 200
+
+    # update: thăng quyền + khóa
+    r = client.patch(f"/api/admin/users/{uid}", json={"role": "admin"}, headers=admin)
     assert r.status_code == 200 and r.json()["role"] == "admin"
-    assert client.post("/api/auth/login", json={"email": "user@test.vn", "password": "newpass123"}).status_code == 200
     r = client.patch(f"/api/admin/users/{uid}", json={"role": "user", "is_active": False}, headers=admin)
     assert r.json()["role"] == "user" and r.json()["is_active"] is False
-    assert client.post("/api/auth/login", json={"email": "user@test.vn", "password": "newpass123"}).status_code == 403
+    assert client.post("/api/auth/login", json={"email": "user@test.vn", "password": "secret123"}).status_code == 403
     client.patch(f"/api/admin/users/{uid}", json={"is_active": True}, headers=admin)
 
     # không tự hạ quyền / tự khóa / tự xóa
