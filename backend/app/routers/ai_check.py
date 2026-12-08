@@ -47,8 +47,12 @@ def run_ai_check(payload: schemas.AiCheckIn, db: Session = Depends(get_db), user
     st = _status(db, user)
     if st.remaining <= 0:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, f"Bạn đã dùng hết {st.daily_limit} lượt trong 24 giờ. Thử lại sau")
+    # Gọi Claude mất hàng chục giây: kết thúc transaction đang mở (từ _status) để trả kết nối về pool trước khi chờ,
+    # nếu không chỉ vài người bấm cùng lúc là chiếm hết pool (pool_size=5) và mọi request khác phải đứng chờ
+    user_id = user.id
+    db.commit()
     result = ai_check.analyze(text)
-    db.add(AiCheckRun(user_id=user.id, chars=len(text), words=len(text.split()), ai_score=result.ai_score, confidence=result.confidence))
+    db.add(AiCheckRun(user_id=user_id, chars=len(text), words=len(text.split()), ai_score=result.ai_score, confidence=result.confidence))
     db.commit()
     st = _status(db, user)
     return schemas.AiCheckOut(**result.model_dump(), words=len(text.split()), remaining=st.remaining, daily_limit=st.daily_limit, model=st.model)
