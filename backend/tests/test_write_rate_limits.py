@@ -55,3 +55,34 @@ def test_expired_buckets_are_swept(monkeypatch):
         assert ratelimit.hit("register:9.9.9.9", 5, 3600) > 0
     finally:
         ratelimit.reset()
+
+
+def test_hit_is_thread_safe(monkeypatch):
+    """Dependency sync chạy trên threadpool → nhiều request cùng lúc: dọn bucket (duyệt dict) không được ném
+    'dictionary changed size during iteration' (thành 500) khi thread khác đang thêm IP mới."""
+    import sys
+    import threading
+
+    monkeypatch.setattr(ratelimit, "_SWEEP_EVERY", 0.0)  # lần gọi nào cũng dọn → luôn có thread đang duyệt dict
+    old = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)  # chuyển thread thật dày để dễ lộ đua
+    ratelimit.reset()
+    errors: list[BaseException] = []
+
+    def worker(n: int):
+        try:
+            for i in range(300):
+                ratelimit.hit(f"t{n}:{i}", 10, 0)  # window 0 → bucket hết hạn ngay, sweep có việc để xóa
+        except BaseException as e:  # noqa: BLE001
+            errors.append(e)
+
+    threads = [threading.Thread(target=worker, args=(n,)) for n in range(8)]
+    try:
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+    finally:
+        sys.setswitchinterval(old)
+        ratelimit.reset()
+    assert errors == []

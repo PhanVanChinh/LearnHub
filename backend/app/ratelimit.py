@@ -2,6 +2,7 @@
 
 Dùng: `dependencies=[Depends(rate_limit("login", 10, 60))]` → tối đa 10 request / 60 giây / IP cho khóa "login".
 """
+import threading
 import time
 from collections import deque
 
@@ -13,6 +14,9 @@ _buckets: dict[str, deque[float]] = {}
 _expires: dict[str, float] = {}  # key → thời điểm bucket chắc chắn rỗng (lần gọi cuối + window)
 _SWEEP_EVERY = 60.0
 _next_sweep = 0.0
+# Dependency sync chạy trên threadpool của Starlette → nhiều request cùng lúc sửa _buckets/_expires;
+# duyệt dict để dọn trong khi thread khác thêm key là RuntimeError (→ 500). Mọi thao tác đi qua một khóa, mỗi lần vài micro giây.
+_lock = threading.Lock()
 
 
 def _sweep(now: float) -> None:
@@ -44,17 +48,18 @@ def client_ip(request: Request) -> str:
 def hit(key: str, limit: int, window: int) -> int:
     """Ghi nhận 1 lần gọi. Trả về 0 nếu còn hạn, ngược lại trả số giây phải chờ."""
     now = time.monotonic()
-    _sweep(now)
-    q = _buckets.get(key)
-    if q is None:
-        q = _buckets[key] = deque()
-    while q and now - q[0] >= window:
-        q.popleft()
-    if len(q) >= limit:
-        return int(window - (now - q[0])) + 1
-    q.append(now)
-    _expires[key] = now + window
-    return 0
+    with _lock:
+        _sweep(now)
+        q = _buckets.get(key)
+        if q is None:
+            q = _buckets[key] = deque()
+        while q and now - q[0] >= window:
+            q.popleft()
+        if len(q) >= limit:
+            return int(window - (now - q[0])) + 1
+        q.append(now)
+        _expires[key] = now + window
+        return 0
 
 
 def rate_limit(name: str, limit: int, window_seconds: int):
@@ -74,6 +79,7 @@ def rate_limit(name: str, limit: int, window_seconds: int):
 def reset() -> None:
     """Dùng trong test."""
     global _next_sweep
-    _buckets.clear()
-    _expires.clear()
-    _next_sweep = 0.0
+    with _lock:
+        _buckets.clear()
+        _expires.clear()
+        _next_sweep = 0.0
