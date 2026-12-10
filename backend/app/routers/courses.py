@@ -1,4 +1,5 @@
 import hashlib
+import threading
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
@@ -22,6 +23,7 @@ media_router = APIRouter(prefix="/api/media", tags=["courses"])
 # Mỗi lần hiện danh sách khóa học là hàng chục ảnh; không cache thì mỗi lượt xem là bấy nhiêu GET lên S3 (tiền + độ trễ).
 _MEDIA_CACHE: dict[str, tuple[bytes, str, str]] = {}  # key → (data, content-type, etag)
 _MEDIA_CACHE_MAX = 300  # ảnh bìa đã resize ~100 KB → tối đa vài chục MB
+_MEDIA_LOCK = threading.Lock()  # handler sync chạy trên threadpool: hai request cùng bỏ "ảnh cũ nhất" thì một bên KeyError
 
 
 @media_router.get("/{key:path}", include_in_schema=False, dependencies=[rate_limit("media", 300, 60)])
@@ -34,9 +36,10 @@ def media(key: str, request: Request):
     if hit is None:
         data, ctype = storage.get(key)
         hit = (data, ctype, f'"{hashlib.sha1(data).hexdigest()[:16]}"')
-        if len(_MEDIA_CACHE) >= _MEDIA_CACHE_MAX:
-            _MEDIA_CACHE.pop(next(iter(_MEDIA_CACHE)))  # bỏ ảnh cũ nhất (dict giữ thứ tự chèn)
-        _MEDIA_CACHE[key] = hit
+        with _MEDIA_LOCK:  # chỉ khóa lúc sửa dict; tải từ S3 ở trên vẫn song song
+            while len(_MEDIA_CACHE) >= _MEDIA_CACHE_MAX:
+                _MEDIA_CACHE.pop(next(iter(_MEDIA_CACHE)), None)  # bỏ ảnh cũ nhất (dict giữ thứ tự chèn)
+            _MEDIA_CACHE[key] = hit
     data, ctype, etag = hit
     headers = {"Cache-Control": "public, max-age=86400, immutable", "ETag": etag}
     if request.headers.get("if-none-match") == etag:

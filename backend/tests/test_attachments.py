@@ -152,3 +152,38 @@ def test_media_rate_limited(client, monkeypatch):
     finally:
         courses_router._MEDIA_CACHE.pop("covers/rl/x.png", None)
         ratelimit.reset()
+
+
+def test_media_cache_eviction_is_thread_safe(monkeypatch):
+    """Nhiều request ảnh cùng lúc khi cache đầy: hai thread cùng bỏ "ảnh cũ nhất" không được ném KeyError (→ 500)."""
+    import sys
+    import threading
+    from types import SimpleNamespace
+
+    from app.routers import courses as courses_router
+
+    monkeypatch.setattr(courses_router, "_MEDIA_CACHE_MAX", 2)
+    monkeypatch.setattr(storage, "get", lambda key: (key.encode(), "image/webp"))
+    old = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)
+    courses_router._MEDIA_CACHE.clear()
+    errors: list[BaseException] = []
+    req = SimpleNamespace(headers={})
+
+    def worker(n: int):
+        try:
+            for i in range(300):
+                assert courses_router.media(f"covers/t{n}/{i}.webp", req).status_code == 200
+        except BaseException as e:  # noqa: BLE001
+            errors.append(e)
+
+    threads = [threading.Thread(target=worker, args=(n,)) for n in range(8)]
+    try:
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+    finally:
+        sys.setswitchinterval(old)
+        courses_router._MEDIA_CACHE.clear()
+    assert errors == []
