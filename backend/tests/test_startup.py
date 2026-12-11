@@ -22,6 +22,7 @@ def test_find_problems_defaults(client, monkeypatch):
     assert ("SQLite" in joined) == settings.is_sqlite  # lỗi SQLite chỉ có khi DB test là SQLite (CI chạy cả Postgres)
     assert any("admin@example.com" in e for e in errors)  # admin seed đang dùng admin123
     assert any("CORS" in w for w in warnings)
+    assert any("console" in e for e in errors)  # test chạy chế độ mail console → ở production phải là lỗi chặn
 
 
 def test_production_refuses_defaults(client, monkeypatch):
@@ -35,7 +36,15 @@ def test_production_refuses_defaults(client, monkeypatch):
     monkeypatch.setattr(settings, "secret_key", "x" * 48)
     monkeypatch.setattr(settings, "admin_password", "MotMatKhauRatManh!2026")
     monkeypatch.setattr(type(settings), "is_sqlite", property(lambda self: False))
+    with pytest.raises(RuntimeError) as ei:
+        run_startup_checks()  # vẫn chặn vì mail còn ở chế độ console (OTP in ra log)
+    assert "console" in str(ei.value) and "SECRET_KEY" not in str(ei.value)
+    monkeypatch.setattr(settings, "resend_api_key", "re_test")
+    monkeypatch.setattr(settings, "mail_provider", "auto")  # conftest ép console để test không gửi mail thật
     run_startup_checks()  # không ném
+    monkeypatch.setattr(settings, "mail_provider", "console")  # ép console dù có key → vẫn chặn
+    with pytest.raises(RuntimeError):
+        run_startup_checks()
     # dev: không ném dù còn mặc định
     monkeypatch.setattr(settings, "app_env", "development")
     monkeypatch.setattr(settings, "secret_key", "dev-secret-change-me")

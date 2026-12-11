@@ -5,6 +5,7 @@ import logging
 
 from sqlalchemy.orm import Session
 
+from . import mailer
 from .config import settings
 from .models import User
 from .security import verify_password
@@ -37,8 +38,11 @@ def find_problems(db: Session | None = None) -> tuple[list[str], list[str]]:
         warnings.append("FRONTEND_URL là localhost — link trong email (đặt lại mật khẩu, đơn hàng) sẽ sai")
     if not settings.trust_proxy_headers:
         warnings.append("TRUST_PROXY_HEADERS=false — sau proxy (Render/Railway) rate limit sẽ tính mọi khách là một IP")
-    if not settings.resend_api_key:
-        warnings.append("RESEND_API_KEY trống — email OTP/đơn hàng chỉ in ra log, người dùng không nhận được")
+    if mailer.provider() == "console":
+        # Lỗi chứ không chỉ cảnh báo: chế độ console in mã OTP và link đặt lại mật khẩu ra log → ai đọc được log
+        # (dashboard Render, log drain) là đăng nhập được vào bất kỳ tài khoản nào; người dùng cũng không nhận được mail
+        errors.append("Email đang ở chế độ console (RESEND_API_KEY trống hoặc MAIL_PROVIDER=console): mã OTP và link đặt lại "
+                      "mật khẩu sẽ in ra log, người dùng không nhận được. Đặt RESEND_API_KEY và MAIL_PROVIDER=auto/resend")
     return errors, warnings
 
 
