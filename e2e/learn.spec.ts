@@ -111,3 +111,28 @@ test("ghi chú: tải lỗi → không cho gõ (tránh ghi đè bản trên serv
   const server = await api<{ text: string }>(`/api/courses/${FREE_COURSE}/lessons/0/note`, {}, access_token);
   expect(server.text).toBe("Ghi chú cũ quan trọng");
 });
+
+test("chuyển bài khi đang xem video → 'bài đang xem' là bài mới, không bị giây cuối của bài cũ ghi đè", async ({ page }) => {
+  const ML = "video-nhap-mon-machine-learning";
+  // Giả lập YouTube IFrame API: trình phát luôn ở giây 42 → lúc gỡ (chuyển bài) nó ghi giây cuối cho bài cũ
+  await page.addInitScript(() => {
+    (window as unknown as { YT: unknown }).YT = {
+      Player: class { getCurrentTime() { return 42; } seekTo() {} destroy() {} },
+      PlayerState: { PLAYING: 1, PAUSED: 2, ENDED: 0 },
+    };
+  });
+  const email = uniqueEmail("video");
+  await registerAndVerify(page, email, `/courses/${ML}/`);
+  await page.getByRole("button", { name: /Ghi danh|Bắt đầu học/ }).click();
+  await expect(page.getByRole("link", { name: /Vào học ngay/ })).toBeVisible();
+  const puts: { index: number; seconds: number }[] = [];
+  page.on("request", (r) => { if (r.method() === "PUT" && r.url().endsWith(`/api/courses/${ML}/position`)) puts.push(r.postDataJSON()); });
+  await page.goto(`/learn/${ML}/?lesson=0`);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await page.keyboard.press("ArrowRight"); // → bài 2
+  await expect(page).toHaveURL(/lesson=1/);
+  await page.waitForTimeout(1500); // đủ để trình phát bài cũ bị gỡ (nó sẽ cố ghi giây 42 cho bài 1)
+  expect(puts).toEqual([{ index: 1, seconds: 0 }]); // lệnh của bài cũ bị bỏ, không có PUT nào ghi index 0
+  const { access_token } = await api<{ access_token: string }>("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password: PASSWORD }) });
+  await expect.poll(async () => (await api<{ last_index: number }>(`/api/courses/${ML}/progress`, {}, access_token)).last_index).toBe(1);
+});

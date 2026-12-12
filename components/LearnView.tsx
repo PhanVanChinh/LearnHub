@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Course, Lesson } from "@/data/courses";
 import { ApiError, CourseDetail, coursesApi, Progress } from "@/lib/api";
 import { fetchCourseDetail, mergeCourse } from "@/lib/liveCourse";
@@ -83,7 +83,24 @@ export default function LearnView({ course: staticCourse, related = [] }: { cour
   // enrolled đọc qua ref: trình phát chụp hàm này lúc mở (bài free mở trước khi biết đã ghi danh hay chưa)
   const enrolledRef = useRef(false);
   enrolledRef.current = enrolled;
-  const savePosition = (seconds: number) => { if (enrolledRef.current) coursesApi.savePosition(course.slug, index, seconds).catch(() => {}); };
+  // Server chỉ nhớ MỘT cặp (bài đang xem, giây). Lúc chuyển bài, trình phát bài cũ còn sống tới khi video bài mới tải xong
+  // rồi mới gỡ và báo giây cuối của bài cũ → đến server SAU lệnh "bài mới = bài đang xem" và ghi đè nó, "Học tiếp" mở lại bài cũ.
+  // Bỏ qua mọi lệnh ghi cho bài không còn là bài đang xem; ghi tuần tự để các lệnh còn lại không vượt nhau trên mạng.
+  const indexRef = useRef(index);
+  indexRef.current = index;
+  const saveChain = useRef<Promise<unknown>>(Promise.resolve());
+  const queuePosition = useCallback((i: number, seconds: number) => {
+    if (!enrolledRef.current || i !== indexRef.current) return;
+    saveChain.current = saveChain.current.then(() => coursesApi.savePosition(course.slug, i, seconds)).catch(() => {});
+  }, [course.slug]);
+  const savePosition = (seconds: number) => queuePosition(index, seconds);
+  // Sang bài mới → ghi "bài đang xem" = bài mới (không ghi lúc mới mở trang để không xóa giây đang dở)
+  const prevIndex = useRef(index);
+  useEffect(() => {
+    if (prevIndex.current === index) return;
+    prevIndex.current = index;
+    queuePosition(index, 0);
+  }, [index, queuePosition]);
   const isDone = (i: number) => progress?.completed.includes(i) ?? false;
   const toggleDone = async () => {
     if (!enrolled || saving) return;
@@ -100,7 +117,6 @@ export default function LearnView({ course: staticCourse, related = [] }: { cour
     if (i < 0 || i >= lessons.length) return;
     setSummary(false);
     setResumeAt(0);
-    if (enrolled) coursesApi.savePosition(course.slug, i, 0).catch(() => {}); // bài mới = "bài đang xem gần nhất" cho nút Học tiếp
     router.replace(`/learn/${course.slug}?lesson=${i}`, { scroll: false });
   };
 
