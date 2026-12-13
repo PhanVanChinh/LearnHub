@@ -171,3 +171,51 @@ def test_coming_soon_category_refuses_orders(client):
     ai = next(c for c in client.get("/api/courses", params={"category": "ai-check"}).json() if c["price"] > 0)
     r = client.post("/api/orders", json={"course_slug": ai["slug"]}, headers=h)
     assert r.status_code == 400 and "sắp mở bán" in r.json()["detail"].lower()
+
+
+def test_cancel_does_not_overwrite_a_just_confirmed_order(client, monkeypatch):
+    """Admin duyệt đúng lúc người mua (hoặc admin khác) bấm hủy: hủy đọc được đơn còn pending nhưng lúc ghi đơn đã paid
+    → phải 409, đơn giữ paid và quyền học, không thành 'đã hủy'."""
+    from app.routers import admin as admin_router, orders as orders_router
+
+    h = _buyer(client, "race-cancel@example.com")
+    paid = _paid_course(client)
+    admin = _admin(client)
+
+    def mark_paid_behind(order_id):
+        db = SessionLocal()
+        try:
+            db.query(Order).filter(Order.id == order_id).update({Order.status: "paid", Order.paid_at: datetime.utcnow()})
+            db.commit()
+        finally:
+            db.close()
+
+    # 1) người mua hủy, admin duyệt chen vào giữa lúc đọc và lúc ghi
+    code = client.post("/api/orders", json={"course_slug": paid["slug"]}, headers=h).json()["code"]
+    real_my_order = orders_router._my_order
+
+    def my_order_then_confirmed(db, user, c):
+        o = real_my_order(db, user, c)
+        mark_paid_behind(o.id)
+        return o
+    monkeypatch.setattr(orders_router, "_my_order", my_order_then_confirmed)
+    r = client.post(f"/api/orders/{code}/cancel", headers=h)
+    assert r.status_code == 409, r.text
+    assert client.get(f"/api/orders/{code}", headers=h).json()["status"] == "paid"
+    monkeypatch.setattr(orders_router, "_my_order", real_my_order)
+
+    # 2) admin hủy, admin khác duyệt chen vào giữa
+    h2 = _buyer(client, "race-cancel-2@example.com")
+    code2 = client.post("/api/orders", json={"course_slug": paid["slug"]}, headers=h2).json()["code"]
+    oid = next(o for o in client.get(f"/api/admin/orders?q={code2}", headers=admin).json()["items"] if o["code"] == code2)["id"]
+    real_get_order = admin_router._get_order
+
+    def get_order_then_confirmed(db, order_id):
+        o = real_get_order(db, order_id)
+        mark_paid_behind(o.id)
+        return o
+    monkeypatch.setattr(admin_router, "_get_order", get_order_then_confirmed)
+    r = client.post(f"/api/admin/orders/{oid}/cancel", json={"note": "muộn"}, headers=admin)
+    assert r.status_code == 409, r.text
+    monkeypatch.setattr(admin_router, "_get_order", real_get_order)
+    assert next(o for o in client.get(f"/api/admin/orders?q={code2}", headers=admin).json()["items"] if o["code"] == code2)["status"] == "paid"

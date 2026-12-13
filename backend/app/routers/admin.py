@@ -413,7 +413,12 @@ def admin_cancel_order(order_id: int, payload: schemas.OrderAction, request: Req
     o = _get_order(db, order_id)
     if o.status != PENDING:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Chỉ hủy được đơn đang chờ thanh toán")
-    o.status, o.note = CANCELLED, payload.note or o.note
+    # UPDATE có điều kiện như confirm_order: admin khác vừa duyệt cùng lúc → 409, không ghi đè paid thành cancelled
+    changed = (db.query(Order).filter(Order.id == o.id, Order.status == PENDING)
+               .update({Order.status: CANCELLED, Order.note: payload.note or o.note}, synchronize_session=False))
+    if changed != 1:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, "Đơn vừa được xử lý bởi thao tác khác, tải lại danh sách")
     db.commit()
     db.refresh(o)
     audit.record(db, request, admin, "order.cancel", "order", o.id, f"Hủy đơn {o.code} · {o.user.email}", {"code": o.code, "note": payload.note})

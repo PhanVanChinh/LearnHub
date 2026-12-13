@@ -151,7 +151,13 @@ def cancel_order(code: str, db: Session = Depends(get_db), user: User = Depends(
     order = _my_order(db, user, code)
     if order.status != PENDING:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Chỉ hủy được đơn đang chờ thanh toán")
-    order.status = CANCELLED
+    # UPDATE có điều kiện: admin vừa duyệt (paid, đã cấp quyền) cùng lúc người mua bấm hủy → không được ghi đè paid
+    # thành cancelled (tiền đã nhận, quyền học vẫn còn mà đơn hiện "đã hủy")
+    changed = (db.query(Order).filter(Order.id == order.id, Order.status == PENDING)
+               .update({Order.status: CANCELLED}, synchronize_session=False))
+    if changed != 1:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, "Đơn vừa được xử lý, hãy tải lại trang")
     db.commit()
     db.refresh(order)
     return order_out(order, detail=True)
