@@ -1,10 +1,10 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
 import PageHeader from "@/components/PageHeader";
-import { Order, OrderStatus, ordersApi } from "@/lib/api";
+import { ApiError, Order, OrderStatus, ordersApi } from "@/lib/api";
 import { formatVND } from "@/lib/site";
 import { fmtDateTime } from "@/lib/date";
 
@@ -22,11 +22,17 @@ export default function MyOrders() {
   const [orders, setOrders] = useState<Order[] | null>(null);
   const [error, setError] = useState("");
 
+  // Tải lỗi (mất mạng, backend sập) phải báo rõ và cho thử lại — không được hiện như "chưa có đơn hàng nào"
+  // (người vừa chuyển khoản thấy vậy sẽ tưởng mất đơn)
+  const load = useCallback(() => {
+    setError(""); setOrders(null);
+    ordersApi.mine().then(setOrders).catch((e: ApiError) => setError(e.message || "Không tải được danh sách đơn hàng."));
+  }, []);
   useEffect(() => {
     if (loading) return;
     if (!user) return router.replace("/login?next=/orders");
-    ordersApi.mine().then(setOrders).catch((e) => { setOrders([]); setError((e as Error).message); });
-  }, [user, loading, router]);
+    load();
+  }, [user, loading, router, load]);
 
   const pending = orders?.filter((o) => o.status === "pending").length ?? 0;
 
@@ -35,11 +41,17 @@ export default function MyOrders() {
       <PageHeader eyebrow="Tài khoản" title="Đơn hàng của tôi"
         subtitle={pending ? `Bạn có ${pending} đơn đang chờ thanh toán. Mở đơn để xem mã QR và nội dung chuyển khoản.` : "Lịch sử mua khóa học trả phí."} />
       <div className="container-x py-10">
-        {orders === null ? (
-          <div className="space-y-3">{[0, 1, 2].map((i) => <div key={i} className="h-20 animate-pulse rounded-2xl bg-slate-100" />)}</div>
+        {error ? (
+          <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-8 text-center">
+            <p className="font-medium text-rose-700">Không tải được danh sách đơn hàng</p>
+            <p className="mt-1 text-sm text-rose-600">{error}</p>
+            <button type="button" onClick={load} className="btn-primary mt-4">Thử lại</button>
+          </div>
+        ) : orders === null ? (
+          <div className="space-y-3" aria-busy="true">{[0, 1, 2].map((i) => <div key={i} className="h-20 animate-pulse rounded-2xl bg-slate-100" />)}</div>
         ) : orders.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-300 p-12 text-center">
-            <p className="text-slate-600">{error || "Bạn chưa có đơn hàng nào."}</p>
+            <p className="text-slate-600">Bạn chưa có đơn hàng nào.</p>
             <Link href="/courses" className="btn-primary mt-4">Xem khóa học</Link>
           </div>
         ) : (

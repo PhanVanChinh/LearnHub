@@ -40,3 +40,13 @@ test("giá trên trang thanh toán lấy từ API (bản mới nhất), không p
   await expect(page.getByRole("button", { name: /Xác nhận đặt hàng/ })).toContainText(label);
   await expect(page.getByText("Tổng").locator("..")).toContainText(label);
 });
+
+test("Đơn hàng của tôi: API lỗi → báo lỗi và nút Thử lại, không hiện như chưa có đơn", async ({ page }) => {
+  await page.route("**/api/orders/me", (route) => route.abort("failed"));
+  await registerAndVerify(page, uniqueEmail("orders"), "/orders/");
+  await expect(page.getByRole("alert").filter({ hasText: "Không tải được danh sách đơn hàng" })).toBeVisible();
+  await expect(page.getByText("Bạn chưa có đơn hàng nào.")).toHaveCount(0);
+  await page.unroute("**/api/orders/me");
+  await page.getByRole("button", { name: "Thử lại" }).click();
+  await expect(page.getByText("Bạn chưa có đơn hàng nào.")).toBeVisible();
+});
