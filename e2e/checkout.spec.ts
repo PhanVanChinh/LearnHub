@@ -50,3 +50,24 @@ test("Đơn hàng của tôi: API lỗi → báo lỗi và nút Thử lại, kh�
   await page.getByRole("button", { name: "Thử lại" }).click();
   await expect(page.getByText("Bạn chưa có đơn hàng nào.")).toBeVisible();
 });
+
+test("bấm 'Kiểm tra lại' (chậm) rồi 'Hủy đơn' → bản 'đang chờ' về muộn không đè lên 'Đơn đã hủy'", async ({ page }) => {
+  await registerAndVerify(page, uniqueEmail("late"), `/checkout/?course=${PAID_COURSE}`);
+  await page.getByRole("button", { name: /Xác nhận đặt hàng/ }).click();
+  await expect(page.getByText("Đang chờ thanh toán")).toBeVisible();
+  // GET trạng thái đơn: lấy ngay (server còn "đang chờ") nhưng giữ phản hồi 2,5 giây; hủy (POST) trả về ngay
+  await page.route("**/api/orders/LH*", async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const res = await route.fetch();
+    await new Promise((r) => setTimeout(r, 2500));
+    await route.fulfill({ response: res });
+  });
+  await page.getByRole("button", { name: "Kiểm tra lại" }).click();
+  await page.getByRole("button", { name: "Hủy đơn" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Hủy đơn" }).click();
+  await expect(page.getByText("Đơn đã hủy")).toBeVisible();
+  await page.waitForTimeout(3500); // GET chậm đã về (poll 8 giây tiếp theo chưa tới)
+  // Kiểm tra NGAY, không chờ: nếu chờ thì lần poll sau (GET trả "đã hủy") sẽ sửa lại UI và che mất lỗi
+  await expect(page.getByText("Đang chờ thanh toán")).toHaveCount(0, { timeout: 200 });
+  await expect(page.getByText("Đơn đã hủy")).toBeVisible({ timeout: 200 });
+});

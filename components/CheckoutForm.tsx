@@ -2,7 +2,7 @@
 import { useDialog } from "@/components/Dialog";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Course } from "@/data/courses";
 import { ApiError, CourseDetail, OrderDetail, ordersApi } from "@/lib/api";
 import { fetchCourseDetail, mergeCourse } from "@/lib/liveCourse";
@@ -22,6 +22,13 @@ export default function CheckoutForm({ courses }: { courses: Course[] }) {
   const { user, loading } = useAuth();
 
   const [order, setOrder] = useState<OrderDetail | null>(null);
+  // Chỉ nhận kết quả của lần gọi MỚI NHẤT: "Kiểm tra lại" (GET chậm) rồi bấm "Hủy đơn" → bản "đang chờ" về muộn
+  // không được đè lên bản "đã hủy"; poll 8 giây cũng vậy
+  const seq = useRef(0);
+  const applyOrder = useCallback((p: Promise<OrderDetail>) => {
+    const id = ++seq.current;
+    return p.then((o) => { if (id === seq.current) setOrder(o); return o; });
+  }, []);
   const [detail, setDetail] = useState<CourseDetail | null>(null);
   const [enrolled, setEnrolled] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -35,15 +42,15 @@ export default function CheckoutForm({ courses }: { courses: Course[] }) {
   // Mở lại đơn theo mã, hoặc lấy bản mới nhất của khóa (giá, tên) và kiểm tra đã có quyền chưa
   useEffect(() => {
     if (loading || !user) return;
-    if (orderCode) ordersApi.get(orderCode).then(setOrder).catch((e: ApiError) => setError(e.message));
+    if (orderCode) applyOrder(ordersApi.get(orderCode)).catch((e: ApiError) => setError(e.message));
     else if (slug) fetchCourseDetail(slug, true).then((d) => { setDetail(d); setEnrolled(d.enrolled); }).catch(() => {});
-  }, [user, loading, orderCode, slug]);
+  }, [user, loading, orderCode, slug, applyOrder]);
 
   // Poll trạng thái khi đơn còn chờ
   const refresh = useCallback(() => {
     if (!order || order.status !== "pending") return;
-    ordersApi.get(order.code).then(setOrder).catch(() => {});
-  }, [order]);
+    applyOrder(ordersApi.get(order.code)).catch(() => {});
+  }, [order, applyOrder]);
   useEffect(() => {
     if (!order || order.status !== "pending") return;
     const id = setInterval(refresh, 8000);
@@ -54,8 +61,7 @@ export default function CheckoutForm({ courses }: { courses: Course[] }) {
     if (!slug) return;
     setBusy(true); setError("");
     try {
-      const o = await ordersApi.create(slug);
-      setOrder(o);
+      const o = await applyOrder(ordersApi.create(slug));
       window.history.replaceState(null, "", `${window.location.pathname}?order=${o.code}`); // F5 vẫn mở đúng đơn; pathname giữ basePath trên Pages
     } catch (e) {
       const ae = e as ApiError;
@@ -67,7 +73,7 @@ export default function CheckoutForm({ courses }: { courses: Course[] }) {
     if (!order) return;
     if (!(await ask({ title: `Hủy đơn ${order.code}?`, message: "Nếu bạn đã chuyển khoản, đừng hủy — hãy bấm \"Kiểm tra lại\" hoặc liên hệ hỗ trợ. Bạn có thể đặt lại đơn mới bất cứ lúc nào.", confirmLabel: "Hủy đơn", cancelLabel: "Giữ đơn", danger: true })).ok) return;
     setBusy(true);
-    try { setOrder(await ordersApi.cancel(order.code)); } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+    try { await applyOrder(ordersApi.cancel(order.code)); } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
 
   // ---- các trạng thái chặn ----
