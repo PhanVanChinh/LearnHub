@@ -191,11 +191,16 @@ def contact_admin_email(msg_id: int, name: str, email: str, subject: str, messag
     return subj, _layout("Tin nhắn liên hệ mới", body)
 
 
-def contact_ack_email(name: str, subject: str, message: str) -> tuple[str, str]:
-    """Xác nhận cho người gửi: đã nhận, sẽ phản hồi trong 24 giờ làm việc."""
+def contact_ack_email(name: str) -> tuple[str, str]:
+    """Xác nhận cho người gửi: đã nhận, sẽ phản hồi trong 24 giờ làm việc.
+
+    Cố ý KHÔNG chép lại chủ đề/nội dung: email người gửi chưa được xác minh, nên nếu chép lại thì ai cũng có thể
+    nhập email của người khác + nội dung tùy ý và dùng LearnHub làm máy phát thư rác/lừa đảo (mail relay).
+    Tên bị cắt ngắn cũng vì lý do đó.
+    """
     subj = "LearnHub đã nhận tin nhắn của bạn"
-    body = f"""<p>Chào {_html.escape(name)},</p>
-<p>Chúng tôi đã nhận tin nhắn{f" về <b>{_html.escape(subject)}</b>" if subject else ""} và sẽ phản hồi qua email này trong <b>24 giờ làm việc</b>.</p>
-<p style="color:#64748b;font-size:13px">Nội dung bạn đã gửi:</p>
-{_quote(message)}"""
+    short = name if len(name) <= 60 else name[:57] + "…"
+    body = f"""<p>Chào {_html.escape(short)},</p>
+<p>Chúng tôi đã nhận tin nhắn của bạn và sẽ phản hồi qua email này trong <b>24 giờ làm việc</b>.</p>
+<p style="color:#64748b;font-size:13px">Nếu bạn không gửi tin nhắn nào tới LearnHub, hãy bỏ qua email này.</p>"""
     return subj, _layout("Đã nhận tin nhắn", body)

@@ -32,6 +32,6 @@ def send_contact(payload: schemas.ContactIn, request: Request, db: Session = Dep
     fe = settings.frontend_url.rstrip("/")
     subject, html = mailer.contact_admin_email(msg.id, msg.name, msg.email, msg.subject, msg.message, f"{fe}/admin")
     mailer.send_email_background(notify_email(), subject, html)
-    subject, html = mailer.contact_ack_email(msg.name, msg.subject, msg.message)
+    subject, html = mailer.contact_ack_email(msg.name)
     mailer.send_email_background(msg.email, subject, html)
     return schemas.Message(detail="Đã nhận tin nhắn của bạn. Chúng tôi sẽ phản hồi qua email trong 24 giờ làm việc.")

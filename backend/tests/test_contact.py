@@ -25,6 +25,18 @@ def test_send_contact_guest(client, monkeypatch):
     assert ack["to"] == "guest@example.com" and "24 giờ" in ack["html"]
 
 
+def test_ack_email_does_not_relay_user_content(client):
+    """Email người gửi chưa xác minh → mail xác nhận không được chép lại chủ đề/nội dung, kẻo thành máy phát thư rác."""
+    spam = "Bạn trúng thưởng 50 triệu, nhận tại https://evil.example/claim"
+    r = client.post("/api/contact", json={"name": "A" * 255, "email": "victim@example.com", "subject": spam, "message": spam + " !!!"})
+    assert r.status_code == 201, r.text
+    admin_mail, ack = mailer.console_outbox[-2:]
+    assert "evil.example" in admin_mail["html"]  # admin vẫn đọc được nội dung
+    assert ack["to"] == "victim@example.com"
+    assert "evil.example" not in ack["html"] and "trúng thưởng" not in ack["html"] and "trúng thưởng" not in ack["subject"]
+    assert "A" * 61 not in ack["html"]
+
+
 def test_contact_validation_and_user_link(client):
     r = client.post("/api/contact", json={**BODY, "message": "ngắn"})
     assert r.status_code == 422 and r.json()["errors"][0]["field"] == "message"
