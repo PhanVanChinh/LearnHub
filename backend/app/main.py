@@ -58,6 +58,27 @@ app = FastAPI(
 
 observability.install(app)
 
+# Header bảo mật cho mọi phản hồi (API JSON + ảnh /api/media). HSTS chỉ khi chạy sau HTTPS (Render) — trình duyệt bỏ
+# qua HSTS nhận qua http nên không gây hại ở local, nhưng gate để dev không thấy header "lạ".
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",  # không đoán MIME: upload ảnh giả chứa HTML không chạy như trang web
+    "X-Frame-Options": "DENY",  # API/ảnh không cần nhúng trong iframe → chặn clickjacking qua /docs, /api/media
+    "Referrer-Policy": "no-referrer",  # URL /api/media/<key> hay link đặt lại mật khẩu không lộ qua Referer
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+}
+HSTS = "max-age=31536000; includeSubDomains"
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    for k, v in SECURITY_HEADERS.items():
+        response.headers.setdefault(k, v)
+    if settings.cookie_secure_effective:
+        response.headers.setdefault("Strict-Transport-Security", HSTS)
+    return response
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
