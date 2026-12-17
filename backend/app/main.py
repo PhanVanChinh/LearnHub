@@ -35,6 +35,10 @@ from sqlalchemy.exc import IntegrityError
 async def lifespan(app: FastAPI):
     migrate()
     Base.metadata.create_all(bind=engine)
+    # Kiểm tra cấu hình TRƯỚC khi seed: ở production với ADMIN_PASSWORD mặc định, nếu seed chạy trước thì admin/admin123
+    # đã nằm trong DB; lần deploy sau dù đặt mật khẩu mạnh, seed thấy đã có user nên không tạo lại, còn kiểm tra theo DB
+    # vẫn thấy admin yếu → dừng mãi cho tới khi sửa tay trong DB.
+    run_startup_checks(log_warnings=False)
     seed_if_empty()
     db = SessionLocal()
     try:
@@ -43,7 +47,7 @@ async def lifespan(app: FastAPI):
         migrate_lesson_refs(db)  # tiến độ / trắc nghiệm theo số thứ tự → theo mã bài
         purge_expired_tokens(db)
         purge_old_data(db)  # nhật ký > 1 năm, AI Check > 90 ngày, chỉ giữ 20 lần làm gần nhất mỗi bài
-        run_startup_checks(db)  # production: RuntimeError → tiến trình dừng, không chạy với cấu hình mặc định
+        run_startup_checks(db)  # thêm kiểm tra theo DB (admin còn mật khẩu mặc định); production: RuntimeError → dừng
     finally:
         db.close()
     yield

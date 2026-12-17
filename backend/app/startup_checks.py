@@ -46,10 +46,12 @@ def find_problems(db: Session | None = None) -> tuple[list[str], list[str]]:
     return errors, warnings
 
 
-def run_startup_checks(db: Session | None = None) -> None:
+def run_startup_checks(db: Session | None = None, *, log_warnings: bool = True) -> None:
+    """Gọi 2 lần lúc khởi động: không DB trước khi seed (chặn sớm), rồi có DB sau seed. log_warnings=False tránh in đôi."""
     errors, warnings = find_problems(db)
-    for w in warnings:
-        log.warning("Cấu hình: %s", w)
+    if log_warnings:
+        for w in warnings:
+            log.warning("Cấu hình: %s", w)
     if settings.is_production:
         if errors:
             msg = "Từ chối khởi động ở APP_ENV=production vì cấu hình không an toàn:\n  - " + "\n  - ".join(errors)
