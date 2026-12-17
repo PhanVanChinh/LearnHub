@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager
 
+import asyncio
 import logging
 
 from fastapi import Depends, FastAPI, Request
@@ -23,7 +24,7 @@ from .routers.account import purge_expired_tokens
 from .database import SessionLocal
 from .startup_checks import find_problems, run_startup_checks
 from .lessons import ensure_lesson_ids, migrate_lesson_refs
-from .retention import purge_old_data
+from .retention import purge_old_data, purge_periodically
 from . import ai_check as ai_check_svc
 from . import captcha, google_auth, mailer, storage
 from .security import require_admin
@@ -50,7 +51,11 @@ async def lifespan(app: FastAPI):
         run_startup_checks(db)  # thêm kiểm tra theo DB (admin còn mật khẩu mặc định); production: RuntimeError → dừng
     finally:
         db.close()
-    yield
+    purge_task = asyncio.create_task(purge_periodically())  # dọn lại mỗi ngày khi tiến trình chạy lâu
+    try:
+        yield
+    finally:
+        purge_task.cancel()
 
 
 app = FastAPI(

@@ -1,9 +1,11 @@
-"""Dọn dữ liệu cũ: nhật ký > 1 năm, AI Check > 90 ngày, quiz giữ 20 lần gần nhất + lần tốt nhất."""
+"""Dọn dữ liệu cũ: nhật ký > 1 năm, AI Check > 90 ngày, quiz giữ 20 lần gần nhất + lần tốt nhất, refresh token hết hạn/đã thu hồi."""
+import asyncio
 from datetime import datetime, timedelta
 
+from app import retention
 from app.database import SessionLocal
-from app.models import AiCheckRun, AuditLog, Course, QuizAttempt, User
-from app.retention import QUIZ_KEEP_PER_LESSON, purge_old_data
+from app.models import AiCheckRun, AuditLog, Course, QuizAttempt, RefreshToken, User
+from app.retention import QUIZ_KEEP_PER_LESSON, REVOKED_TOKEN_KEEP_DAYS, purge_old_data
 
 
 def test_purge_old_data(client):
@@ -32,3 +34,50 @@ def test_purge_old_data(client):
         assert purge_old_data(db, now)["quiz_attempts"] == 0  # chạy lại không xóa thêm
     finally:
         db.close()
+
+
+def test_purge_refresh_tokens_expired_or_long_revoked(client):
+    db = SessionLocal()
+    try:
+        now = datetime.utcnow()
+        uid = db.query(User).filter_by(email="admin@example.com").first().id
+        live = now + timedelta(days=20)
+        db.add_all([
+            RefreshToken(jti="rt-expired", family="f", user_id=uid, expires_at=now - timedelta(minutes=1)),
+            RefreshToken(jti="rt-revoked-old", family="f", user_id=uid, expires_at=live, revoked_at=now - timedelta(days=REVOKED_TOKEN_KEEP_DAYS + 1), replaced_by="x"),
+            RefreshToken(jti="rt-revoked-new", family="f", user_id=uid, expires_at=live, revoked_at=now - timedelta(days=1), replaced_by="x"),
+            RefreshToken(jti="rt-live", family="f", user_id=uid, expires_at=live),
+        ])
+        db.commit()
+        assert purge_old_data(db, now)["refresh_tokens"] == 2
+        left = {r.jti for r in db.query(RefreshToken).filter(RefreshToken.jti.like("rt-%")).all()}
+        assert left == {"rt-revoked-new", "rt-live"}  # mới thu hồi: giữ để còn phát hiện bị dùng lại
+    finally:
+        db.close()
+
+
+def test_purge_periodically_runs_and_survives_errors(monkeypatch):
+    calls = []
+
+    def fake_purge(db):
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("DB tạm mất kết nối")
+        return {"ok": 1}
+
+    monkeypatch.setattr(retention, "purge_old_data", fake_purge)
+
+    async def run():
+        task = asyncio.create_task(retention.purge_periodically(interval=0.01))
+        for _ in range(200):
+            await asyncio.sleep(0.01)
+            if len(calls) >= 2:
+                break
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+    asyncio.run(run())
+    assert len(calls) >= 2  # lỗi ở lần đầu không làm chết vòng lặp
