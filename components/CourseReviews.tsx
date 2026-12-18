@@ -16,15 +16,25 @@ export default function CourseReviews({ slug }: { slug: string }) {
   const [data, setData] = useState<ReviewList | null | undefined>(undefined);
   const [items, setItems] = useState<Review[]>([]);
   const [editing, setEditing] = useState(false);
+  const [more, setMore] = useState<"idle" | "busy" | "error">("idle");
 
   const load = useCallback(() => {
     reviewsApi.list(slug, { limit: PAGE }).then((d) => { setData(d); setItems(d.items); }).catch(() => setData(null));
   }, [slug]);
   useEffect(() => { if (!loading) load(); }, [load, loading, user]);
 
-  const more = async () => {
-    const d = await reviewsApi.list(slug, { limit: PAGE, offset: items.length });
-    setItems((x) => [...x, ...d.items]);
+  const loadMore = async () => {
+    if (more === "busy") return; // bấm đúp → request thứ hai cùng offset sẽ nối trùng 10 đánh giá
+    setMore("busy");
+    try {
+      const d = await reviewsApi.list(slug, { limit: PAGE, offset: items.length });
+      // Bỏ trùng theo id: có đánh giá mới chen lên đầu giữa hai trang thì offset lệch, trang sau lặp lại vài mục của trang trước
+      setItems((x) => { const seen = new Set(x.map((r) => r.id)); return [...x, ...d.items.filter((r) => !seen.has(r.id))]; });
+      setData((cur) => (cur ? { ...cur, total: d.total } : cur));
+      setMore("idle");
+    } catch {
+      setMore("error");
+    }
   };
 
   if (data === undefined) return <div className="mt-4 h-32 animate-pulse rounded-2xl bg-slate-100" />;
@@ -112,7 +122,12 @@ export default function CourseReviews({ slug }: { slug: string }) {
           ))}
         </ul>
       )}
-      {items.length < data.total && <button onClick={more} className="btn-outline w-full">Xem thêm ({data.total - items.length})</button>}
+      {more === "error" && <p role="alert" className="text-sm text-rose-600">Không tải thêm được đánh giá, hãy thử lại.</p>}
+      {items.length < data.total && (
+        <button onClick={loadMore} disabled={more === "busy"} aria-busy={more === "busy" || undefined} className="btn-outline w-full">
+          {more === "busy" ? "Đang tải…" : more === "error" ? "Thử lại" : `Xem thêm (${data.total - items.length})`}
+        </button>
+      )}
     </div>
   );
 }
