@@ -136,3 +136,20 @@ test("chuyển bài khi đang xem video → 'bài đang xem' là bài mới, kh�
   const { access_token } = await api<{ access_token: string }>("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password: PASSWORD }) });
   await expect.poll(async () => (await api<{ last_index: number }>(`/api/courses/${ML}/progress`, {}, access_token)).last_index).toBe(1);
 });
+
+test("auth nạp xong SAU khi đã chọn đáp án trắc nghiệm → đáp án không bị xóa", async ({ page }) => {
+  await registerAndVerify(page, uniqueEmail("quizauth"), "/");
+  // Giữ gia hạn phiên 3 giây: trang học hiện bài xem thử (5 câu) khi chưa biết người dùng, rồi mới "đăng nhập" xong
+  await page.route("**/api/auth/refresh", async (route) => {
+    await new Promise((r) => setTimeout(r, 3000));
+    await route.continue();
+  });
+  await page.goto(`/learn/${PAID_COURSE}/?lesson=0`);
+  const options = page.getByRole("radiogroup").first().getByRole("radio");
+  await options.nth(1).click();
+  await expect(options.nth(1)).toHaveAttribute("aria-checked", "true");
+  const notes = page.getByRole("region", { name: "Ghi chú của tôi" }); // chỉ hiện khi đã biết người dùng
+  await expect(notes).toHaveCount(0);
+  await expect(notes).toBeVisible({ timeout: 10_000 }); // auth đã nạp xong → loggedIn đổi false → true
+  await expect(options.nth(1)).toHaveAttribute("aria-checked", "true", { timeout: 200 });
+});

@@ -29,13 +29,15 @@ export default function QuizPlayer({ slug, index, loggedIn, onCompleted }: Props
 
   useEffect(() => {
     let alive = true;
-    setQuiz(null); setResult(null); setError(""); setAttempts(null);
+    setQuiz(null); setResult(null); setError("");
     coursesApi.quiz(slug, index)
       .then((q) => { if (!alive) return; setQuiz(q); setAnswers(Array(q.total).fill(null)); })
       .catch((e: ApiError) => alive && setError(e.message));
-    loadAttempts();
     return () => { alive = false; };
-  }, [slug, index, loadAttempts]);
+  }, [slug, index]);
+  // Tách riêng: `loggedIn` đổi (auth nạp xong sau khi trang đã hiện, hoặc phiên hết hạn giữa chừng) chỉ nạp lại lịch sử,
+  // không nạp lại đề và xóa các đáp án đang chọn dở.
+  useEffect(() => { setAttempts(null); loadAttempts(); }, [loadAttempts]);
 
   const answered = answers.filter((a) => a !== null).length;
 
