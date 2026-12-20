@@ -133,6 +133,8 @@ export default function LearnView({ course: staticCourse, related = [] }: { cour
       if (t && (["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName) || t.isContentEditable)) return;
       // Trong nhóm đáp án trắc nghiệm (role=radio) mũi tên là chọn đáp án — chuyển bài sẽ mất hết câu trả lời
       if (t?.closest('[role="radiogroup"], [role="radio"]')) return;
+      // Đang mở hộp thoại (xác nhận nộp bài…) thì mũi tên không được chuyển bài phía sau hộp
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
       if (e.key === "ArrowLeft") go(index - 1);
       if (e.key === "ArrowRight") go(index + 1);
     };
