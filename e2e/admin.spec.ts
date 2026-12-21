@@ -85,3 +85,37 @@ test("admin: đổi chỗ dòng trong ô Bài học thì trắc nghiệm đi the
   await expect(chip(2)).toHaveText(/^2\. Giới thiệu.*5 câu$/);
   await dialog.getByRole("button", { name: "Hủy" }).click();
 });
+
+test("admin: bảng khóa học — ô trống trải đủ 8 cột; nút ẩn/hiện có aria-pressed, bấm đúp chỉ gửi một request", async ({ page }) => {
+  let toggles = 0;
+  await page.route("**/api/admin/courses/*/hidden", async (route) => {
+    toggles++;
+    await new Promise((r) => setTimeout(r, 1500));
+    await route.continue();
+  });
+  await loginUi(page, "admin@example.com", "admin123", "/admin/?tab=courses");
+  const table = page.getByRole("table").first();
+  await expect(table.getByRole("columnheader").first()).toBeVisible();
+  const columns = await table.getByRole("columnheader").count();
+  const search = page.getByPlaceholder(/Tìm/).first();
+  await search.fill("khong-co-khoa-nao-ten-nay");
+  const empty = page.getByRole("cell", { name: "Không có khóa học nào." });
+  await expect(empty).toBeVisible();
+  expect(await empty.getAttribute("colspan")).toBe(String(columns));
+
+  await search.fill("trac-nghiem-triet-hoc-mac-lenin");
+  const row = page.getByRole("row", { name: /trac-nghiem-triet-hoc-mac-lenin/ }).first();
+  const toggle = row.getByRole("button", { name: "Hiện trên website" });
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  const star = row.getByRole("button", { name: "Nổi bật" });
+  expect(["true", "false"]).toContain(await star.getAttribute("aria-pressed"));
+
+  await toggle.dblclick();
+  await expect(toggle).toBeDisabled();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false", { timeout: 10_000 });
+  await page.waitForTimeout(2000); // request thứ hai (nếu có) cũng đã về và tải lại bảng
+  expect(toggles).toBe(1);
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await toggle.click(); // trả về trạng thái hiện cho các test khác
+  await expect(toggle).toHaveAttribute("aria-pressed", "true", { timeout: 10_000 });
+});

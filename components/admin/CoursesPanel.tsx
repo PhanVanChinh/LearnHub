@@ -15,6 +15,7 @@ export default function CoursesPanel({ onChanged }: { onChanged: () => void }) {
   const [modal, setModal] = useState<null | "create" | AdminCourse>(null);
   const [hidden, setHidden] = useState<boolean | "">("");
   const [busy, setBusy] = useState(false);
+  const [rowBusy, setRowBusy] = useState<number | null>(null); // id khóa đang bật/tắt nổi bật hoặc ẩn/hiện
   const [error, setError] = useState("");
 
   const latest = useLatest();
@@ -37,7 +38,9 @@ export default function CoursesPanel({ onChanged }: { onChanged: () => void }) {
     try { await adminApi.deleteCourse(c.id); done(); } catch (e) { setError((e as Error).message); }
   };
   const toggleFeatured = async (c: AdminCourse) => {
-    try { await adminApi.updateCourse(c.id, { featured: !c.featured }); load(); } catch (e) { setError((e as Error).message); }
+    if (rowBusy !== null) return; // bấm đúp → hai request lật qua lật lại, kết thúc như chưa bấm
+    setRowBusy(c.id);
+    try { await adminApi.updateCourse(c.id, { featured: !c.featured }); load(); } catch (e) { setError((e as Error).message); } finally { setRowBusy(null); }
   };
 
   const toggleHidden = async (c: AdminCourse) => {
@@ -49,7 +52,9 @@ export default function CoursesPanel({ onChanged }: { onChanged: () => void }) {
       });
       if (!r.ok) return;
     }
-    try { await adminApi.toggleCourseHidden(c.id); load(); onChanged(); } catch (e) { setError((e as Error).message); }
+    if (rowBusy !== null) return;
+    setRowBusy(c.id);
+    try { await adminApi.toggleCourseHidden(c.id); load(); onChanged(); } catch (e) { setError((e as Error).message); } finally { setRowBusy(null); }
   };
   const hideEmpty = async () => {
     setBusy(true); setError("");
@@ -99,8 +104,8 @@ export default function CoursesPanel({ onChanged }: { onChanged: () => void }) {
             <th scope="col" className={thCls}>Lượt xem</th><th scope="col" className={thCls}>Ghi danh</th><th scope="col" className={thCls}>Nổi bật</th><th scope="col" className={thCls}>Hiện</th><th scope="col" className={`${thCls} relative`}><span className="sr-only">Thao tác</span></th>
           </tr></thead>
           <tbody>
-            {!data && <tr><td className={tdCls} colSpan={7}>Đang tải…</td></tr>}
-            {data?.items.length === 0 && <tr><td className={`${tdCls} text-slate-500`} colSpan={7}>Không có khóa học nào.</td></tr>}
+            {!data && <tr><td className={tdCls} colSpan={8}>Đang tải…</td></tr>}
+            {data?.items.length === 0 && <tr><td className={`${tdCls} text-slate-500`} colSpan={8}>Không có khóa học nào.</td></tr>}
             {data?.items.map((c) => (
               <tr key={c.id} className={`hover:bg-slate-50/60 ${c.hidden ? "bg-slate-50 text-slate-500" : ""}`}>
                 <td className={tdCls}>
@@ -117,11 +122,13 @@ export default function CoursesPanel({ onChanged }: { onChanged: () => void }) {
                 <td className={`${tdCls} whitespace-nowrap text-slate-600`}>{c.views.toLocaleString("vi-VN")}</td>
                 <td className={`${tdCls} text-slate-600`}>{c.enrollment_count}</td>
                 <td className={tdCls}>
-                  <button onClick={() => toggleFeatured(c)} title="Bật/tắt nổi bật" className={`text-lg ${c.featured ? "" : "opacity-25 grayscale"}`}>⭐</button>
+                  <button onClick={() => toggleFeatured(c)} disabled={rowBusy === c.id} aria-pressed={c.featured} aria-label="Nổi bật" title="Bật/tắt nổi bật"
+                    className={`text-lg disabled:opacity-50 ${c.featured ? "" : "opacity-25 grayscale"}`}>⭐</button>
                 </td>
                 <td className={tdCls}>
-                  <button onClick={() => toggleHidden(c)} title={c.hidden ? "Đang ẩn — bấm để hiện lại" : "Đang hiện — bấm để ẩn"}
-                    className={`rounded-full px-2 py-0.5 text-xs font-semibold ${c.hidden ? "bg-slate-200 text-slate-600" : "bg-emerald-50 text-emerald-700"}`}>
+                  <button onClick={() => toggleHidden(c)} disabled={rowBusy === c.id} aria-pressed={!c.hidden} aria-label="Hiện trên website"
+                    title={c.hidden ? "Đang ẩn — bấm để hiện lại" : "Đang hiện — bấm để ẩn"}
+                    className={`rounded-full px-2 py-0.5 text-xs font-semibold disabled:opacity-50 ${c.hidden ? "bg-slate-200 text-slate-600" : "bg-emerald-50 text-emerald-700"}`}>
                     {c.hidden ? "Đã ẩn" : "Hiện"}
                   </button>
                 </td>
