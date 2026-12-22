@@ -1,0 +1,43 @@
+# Dependabot mở PR nâng cấp thư viện hằng tuần; CI (pytest SQLite + Postgres, e2e, build image) chạy trên PR đó
+# nên chỉ cần đọc kết quả xanh/đỏ rồi merge. Gom bản vá nhỏ vào một PR để không ngập thông báo.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /backend
+    schedule:
+      interval: weekly
+      day: monday
+      time: "08:00"
+      timezone: Asia/Ho_Chi_Minh
+    open-pull-requests-limit: 5
+    groups:
+      python-minor-patch:
+        update-types: [minor, patch]
+    ignore:
+      # ai_check.py dùng tham số beta của SDK; nâng major phải đọc changelog và sửa tay
+      - dependency-name: anthropic
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "08:00"
+      timezone: Asia/Ho_Chi_Minh
+    open-pull-requests-limit: 5
+    groups:
+      js-minor-patch:
+        update-types: [minor, patch]
+    ignore:
+      # Next 15/16 đổi app router + static export; nâng major làm riêng, có kiểm tra e2e
+      - dependency-name: next
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "08:00"
+      timezone: Asia/Ho_Chi_Minh

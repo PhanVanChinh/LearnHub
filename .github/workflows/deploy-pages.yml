@@ -11,10 +11,10 @@ on:
   repository_dispatch:
     types: [publish-courses]
 
+# Mặc định chỉ đọc repo; quyền ghi Pages / OIDC chỉ cấp cho đúng job cần (build bật Pages, deploy đẩy lên).
+# Job test/e2e chạy code của PR không có quyền gì ngoài đọc.
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
@@ -100,6 +100,27 @@ jobs:
             e2e/.backend.log
           retention-days: 7
 
+  audit:
+    # Quét lỗ hổng đã biết trong thư viện (pip-audit + npm audit). Không chặn deploy: báo đỏ để biết mà nâng cấp,
+    # vì có lỗ hổng chưa có bản vá (python-jose, ecdsa) sẽ làm job này đỏ dài ngày.
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: pip-audit (backend)
+        run: pipx run pip-audit -r backend/requirements.txt --progress-spinner off
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: npm audit (chỉ thư viện chạy trên site, bỏ devDependencies)
+        run: npm audit --omit=dev --audit-level=high
+
   docker-backend:
     name: Build backend image
     runs-on: ubuntu-latest
@@ -128,6 +149,9 @@ jobs:
     needs: [test-backend, check-frontend, e2e, docker-backend]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write # configure-pages với enablement: true cần quyền ghi Pages
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -162,6 +186,9 @@ jobs:
     needs: build
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write # token OIDC để deploy-pages xác thực, chỉ job này mới cần
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
