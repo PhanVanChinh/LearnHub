@@ -1,19 +1,19 @@
 # Khóa đúng phiên bản (==) để CI, Docker và Render cài ra cùng một bộ thư viện như máy dev đã test.
 # Nâng cấp: đổi số ở đây, chạy pytest (SQLite + Postgres) rồi mới push. anthropic khóa chặt vì ai_check.py dùng tham số beta.
-fastapi==0.141.1
-uvicorn[standard]==0.52.4
-sqlalchemy==2.0.52
-pydantic[email]==2.13.5
-pydantic-settings==2.15.0
-bcrypt==5.0.0
+fastapi==0.168.3
+uvicorn[standard]==0.58.0
+sqlalchemy==2.1.10
+pydantic[email]==2.14.4
+pydantic-settings==2.16.4
+bcrypt==5.1.0
 PyJWT[crypto]==2.15.1  # thay python-jose (có CVE chưa vá, kéo theo ecdsa cũng có CVE); [crypto] cho RS256 của Google ID token
-python-multipart==0.0.32
-httpx==0.28.1
-anthropic==1.6.0
-boto3==1.43.98
+python-multipart==0.0.37
+httpx==0.29.0
+anthropic==1.17.0
+boto3==1.45.5
 Pillow==13.0.0  # thu nhỏ ảnh bìa lúc tải lên (app/images.py); 12.x có hàng chục CVE đã vá ở 13.0. Cần Python >= 3.11
-psycopg[binary]==3.3.6
+psycopg[binary]==3.3.10
 sentry-sdk[fastapi]==2.69.2
 
 # chỉ để chạy test trên Postgres thật không cần Docker (pip install -r requirements-dev.txt)
-pytest==9.1.1
+pytest==9.2.0
