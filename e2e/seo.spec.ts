@@ -27,11 +27,13 @@ test("JSON-LD khóa học: tổng thời lượng thật, offers Free/Paid, cour
   expect(paid.offers.price).toBeGreaterThan(0);
 });
 
-test("robots.txt chỉ chặn /admin; trang riêng tư để crawl được để Google đọc meta noindex", async ({ request, page }) => {
+test("robots.txt chỉ chặn /admin; trang riêng tư để crawl được để Google đọc meta noindex", async ({ request }) => {
   const txt = await (await request.get("/robots.txt")).text();
   expect(txt).toMatch(/Disallow: \/admin$/m);
   expect(txt).not.toMatch(/Disallow: \/(learn|my-courses|orders|account|checkout|verify|reset-password)/);
   expect(txt).toMatch(/Sitemap: .*\/sitemap\.xml/);
-  await page.goto("/my-courses/");
-  await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
+  // Kiểm tra HTML server trả về (bản Google đọc trước khi chạy JS): mở bằng trình duyệt thì khách bị chuyển sang /login
+  // ngay sau hydrate và meta đổi thành "index, follow" của trang login → test phụ thuộc tốc độ máy (CI chậm → luôn đỏ)
+  const html = await (await request.get("/my-courses/")).text();
+  expect(html).toMatch(/<meta name="robots" content="noindex[^"]*"/);
 });
