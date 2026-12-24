@@ -1,4 +1,5 @@
 """Đăng nhập Google: giả lập verify_id_token để không gọi Google thật."""
+import time
 from datetime import datetime
 
 import pytest
@@ -57,12 +58,24 @@ def test_google_new_and_existing_user(client, monkeypatch):
     monkeypatch.setattr(google_auth, "verify_id_token", lambda cred: {**CLAIMS, "sub": "google-uid-999", "email": "link@example.com"})
     assert client.post("/api/auth/google", json={"credential": "third-fake-token-abcdefghij"}).status_code == 409
 
-    # email Google chưa xác minh → 401 (đi qua verify thật, chỉ giả claims)
+    # Đi qua verify_id_token THẬT: ký ID token RS256 bằng khóa tự sinh, giả JWKS của Google bằng khóa công khai đó
     monkeypatch.undo()
     monkeypatch.setattr(settings, "google_client_id", "test-client-id")
-    monkeypatch.setattr(google_auth.jwt, "get_unverified_header", lambda t: {"kid": "k1"})
-    monkeypatch.setattr(google_auth, "_keys", lambda: [{"kid": "k1"}])
-    monkeypatch.setattr(google_auth.jwt, "decode", lambda *a, **k: {**CLAIMS, "email_verified": False})
-    assert client.post("/api/auth/google", json={"credential": "unverified-fake-token-abcdefghij"}).status_code == 401
-    monkeypatch.setattr(google_auth.jwt, "decode", lambda *a, **k: (_ for _ in ()).throw(google_auth.JWTError("bad sig")))
-    assert client.post("/api/auth/google", json={"credential": "badsig-fake-token-abcdefghij"}).status_code == 401
+    import jwt
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    good, other = (rsa.generate_private_key(public_exponent=65537, key_size=2048) for _ in range(2))
+    jwk = {**jwt.algorithms.RSAAlgorithm.to_jwk(good.public_key(), as_dict=True), "kid": "k1", "alg": "RS256", "use": "sig"}
+    monkeypatch.setattr(google_auth, "_keys", lambda: [jwk])
+    base = {**CLAIMS, "sub": "google-uid-rs256", "email": "rs256@example.com", "aud": "test-client-id", "iss": "https://accounts.google.com",
+            "iat": int(time.time()), "exp": int(time.time()) + 300}
+    sign = lambda claims, key=good: jwt.encode(claims, key, algorithm="RS256", headers={"kid": "k1"})  # noqa: E731
+
+    assert client.post("/api/auth/google", json={"credential": sign({**base, "email_verified": False})}).status_code == 401
+    assert client.post("/api/auth/google", json={"credential": sign(base, other)}).status_code == 401  # sai chữ ký
+    assert client.post("/api/auth/google", json={"credential": sign({**base, "iss": "https://evil.example"})}).status_code == 401
+    assert client.post("/api/auth/google", json={"credential": sign({**base, "aud": "client-khac"})}).status_code == 401
+    assert client.post("/api/auth/google", json={"credential": sign({**base, "exp": int(time.time()) - 10})}).status_code == 401
+    assert client.post("/api/auth/google", json={"credential": sign({**base, "iss": "accounts.google.com"})}).status_code == 200  # dạng issuer thứ hai
+    r = client.post("/api/auth/google", json={"credential": sign(base)})
+    assert r.status_code == 200 and r.json()["user"]["email"] == "rs256@example.com"

@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
-from jose import JWTError, jwt
+import jwt
 import bcrypt
 from sqlalchemy.orm import Session
 
@@ -43,7 +43,7 @@ def _encode(user: User, kind: str, lifetime: timedelta, extra: dict | None = Non
 def _decode(token: str) -> dict | None:
     try:
         return jwt.decode(token, settings.secret_key, algorithms=[settings.algorithm])
-    except JWTError:
+    except jwt.PyJWTError:
         return None
 
 
@@ -90,7 +90,7 @@ def user_from_token(token: str, db: Session, kind: str = "access", check_row: bo
         user_id = int(payload.get("sub"))
         pwd_version = int(payload.get("pv", 0))
         typ = payload.get("typ", "access")  # token cũ không có typ → coi là access
-    except (JWTError, TypeError, ValueError):
+    except (jwt.PyJWTError, TypeError, ValueError):
         return None
     if typ != kind:
         return None

@@ -1,7 +1,7 @@
 """Refresh token thu hồi được: đăng xuất vô hiệu đúng token đó (kể cả bản đã bị lộ), thiết bị khác không ảnh hưởng."""
 from datetime import datetime, timedelta, timezone
 
-from jose import jwt
+import jwt
 
 from app.config import settings
 from app.database import SessionLocal
@@ -62,7 +62,7 @@ def test_legacy_token_without_jti_still_accepted(client):
         db.close()
     client.cookies.clear()
     r = client.post("/api/auth/refresh", json={"refresh_token": legacy})
-    assert r.status_code == 200 and "jti" in jwt.get_unverified_claims(r.json()["refresh_token"])
+    assert r.status_code == 200 and "jti" in jwt.decode(r.json()["refresh_token"], options={"verify_signature": False})
 
 
 

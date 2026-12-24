@@ -8,7 +8,7 @@ import time
 
 import httpx
 from fastapi import HTTPException, status
-from jose import JWTError, jwt
+import jwt
 
 from .config import settings
 
@@ -42,9 +42,12 @@ def verify_id_token(credential: str) -> dict:
             _certs["fetched_at"] = 0.0
             key = next((k for k in _keys() if k.get("kid") == kid), None)
         if key is None:
-            raise JWTError("Không tìm thấy khóa ký")
-        claims = jwt.decode(credential, key, algorithms=["RS256"], audience=settings.google_client_id, issuer=ISSUERS)
-    except (JWTError, httpx.HTTPError, KeyError, ValueError) as e:
+            raise jwt.InvalidTokenError("Không tìm thấy khóa ký")
+        claims = jwt.decode(credential, jwt.PyJWK(key).key, algorithms=["RS256"], audience=settings.google_client_id,
+                            options={"verify_iss": False})
+        if claims.get("iss") not in ISSUERS:  # Google phát hành dưới hai dạng issuer
+            raise jwt.InvalidIssuerError(f"issuer lạ: {claims.get('iss')}")
+    except (jwt.PyJWTError, httpx.HTTPError, KeyError, ValueError) as e:
         log.warning("Google token không hợp lệ: %s", e)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Đăng nhập Google thất bại, hãy thử lại")
     if not claims.get("email") or claims.get("email_verified") not in (True, "true"):
