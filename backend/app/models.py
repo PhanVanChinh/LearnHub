@@ -4,6 +4,7 @@ from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, Stri
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
+from .timeutil import utcnow
 
 
 class User(Base):
@@ -25,7 +26,7 @@ class User(Base):
     google_sub: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True, index=True)  # id tài khoản Google đã liên kết
     avatar_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # đã tự xóa: hồ sơ ẩn danh, giữ đơn hàng
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
     enrollments: Mapped[list["Enrollment"]] = relationship(back_populates="user", cascade="all, delete-orphan")
     verifications: Mapped[list["EmailVerification"]] = relationship(back_populates="user", cascade="all, delete-orphan")
@@ -102,7 +103,7 @@ class Enrollment(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))  # đã nằm đầu unique (user_id, course_id) → không cần index riêng
     course_id: Mapped[int] = mapped_column(ForeignKey("courses.id"), index=True)  # đếm ghi danh theo khóa (admin, stats)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     # Vị trí xem gần nhất để "Học tiếp" mở đúng bài, đúng giây (lesson_id = mã bài cố định, app/lessons.py)
     last_lesson_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
     last_seconds: Mapped[int] = mapped_column(Integer, default=0)
@@ -132,7 +133,7 @@ class Order(Base):
     status: Mapped[str] = mapped_column(String(20), default="pending", index=True)  # pending | paid | cancelled | expired
     payment_method: Mapped[str] = mapped_column(String(30), default="bank_transfer")
     note: Mapped[str | None] = mapped_column(Text, nullable=True)  # ghi chú của admin khi duyệt/hủy
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     expires_at: Mapped[datetime] = mapped_column(DateTime)
     paid_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)  # doanh thu theo khoảng ngày
     confirmed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
@@ -155,7 +156,7 @@ class Certificate(Base):
     holder_name: Mapped[str] = mapped_column(String(255))
     course_title: Mapped[str] = mapped_column(String(500))
     lessons: Mapped[int] = mapped_column(Integer, default=0)
-    issued_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    issued_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
     user: Mapped[User] = relationship(back_populates="certificates")
     course: Mapped[Course] = relationship(back_populates="certificates")
@@ -174,8 +175,8 @@ class Review(Base):
     comment: Mapped[str] = mapped_column(Text, default="")
     hidden: Mapped[bool] = mapped_column(Boolean, default=False)
     hidden_reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
 
     user: Mapped[User] = relationship(back_populates="reviews")
     course: Mapped[Course] = relationship(back_populates="reviews")
@@ -197,7 +198,7 @@ class QuizAttempt(Base):
     total: Mapped[int] = mapped_column(Integer)
     percent: Mapped[int] = mapped_column(Integer)
     passed: Mapped[bool] = mapped_column(Boolean, default=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
     user: Mapped[User] = relationship(back_populates="quiz_attempts")
     course: Mapped[Course] = relationship(back_populates="quiz_attempts")
@@ -214,7 +215,7 @@ class AiCheckRun(Base):
     words: Mapped[int] = mapped_column(Integer)
     ai_score: Mapped[int] = mapped_column(Integer)
     confidence: Mapped[str] = mapped_column(String(10))
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
 
     user: Mapped[User] = relationship(back_populates="ai_checks")
 
@@ -233,7 +234,7 @@ class AuditLog(Base):
     summary: Mapped[str] = mapped_column(String(500), default="")
     detail: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
 
 
 class ContactMessage(Base):
@@ -248,7 +249,7 @@ class ContactMessage(Base):
     message: Mapped[str] = mapped_column(Text)
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)  # nếu gửi khi đang đăng nhập (xuất / ẩn danh dữ liệu tài khoản)
     status: Mapped[str] = mapped_column(String(20), default="new", index=True)  # new | replied
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     replied_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
@@ -263,7 +264,7 @@ class LessonCompletion(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     course_id: Mapped[int] = mapped_column(ForeignKey("courses.id"), index=True)
     lesson_id: Mapped[str] = mapped_column(String(32))
-    completed_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    completed_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
     user: Mapped[User] = relationship(back_populates="completions")
     course: Mapped[Course] = relationship(back_populates="completions")
@@ -280,7 +281,7 @@ class RefreshToken(Base):
     jti: Mapped[str] = mapped_column(String(32), unique=True, index=True)
     family: Mapped[str] = mapped_column(String(32), index=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     replaced_by: Mapped[str | None] = mapped_column(String(32), nullable=True)  # jti token kế tiếp khi bị xoay vòng (khác thu hồi do đăng xuất)
@@ -299,7 +300,7 @@ class LessonNote(Base):
     course_id: Mapped[int] = mapped_column(ForeignKey("courses.id"), index=True)
     lesson_id: Mapped[str] = mapped_column(String(32))
     text: Mapped[str] = mapped_column(Text)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
 
     user: Mapped[User] = relationship(back_populates="notes")
     course: Mapped[Course] = relationship(back_populates="notes")
@@ -316,7 +317,7 @@ class LessonProgress(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     course_id: Mapped[int] = mapped_column(ForeignKey("courses.id"), index=True)
     lesson_index: Mapped[int] = mapped_column(Integer)
-    completed_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    completed_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
 class EmailVerification(Base):
@@ -329,7 +330,7 @@ class EmailVerification(Base):
     code_hash: Mapped[str] = mapped_column(String(64))
     expires_at: Mapped[datetime] = mapped_column(DateTime)
     attempts: Mapped[int] = mapped_column(Integer, default=0)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
     user: Mapped[User] = relationship(back_populates="verifications")
 
@@ -344,6 +345,6 @@ class PasswordReset(Base):
     token_hash: Mapped[str] = mapped_column(String(64), index=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime)
     used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
     user: Mapped[User] = relationship(back_populates="password_resets")
