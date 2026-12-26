@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from .config import settings
 from .database import get_db
+from .timeutil import utcnow
 import secrets
 
 from .models import RefreshToken, User
@@ -56,9 +57,9 @@ def create_refresh_token(user: User, db: Session, family: str | None = None, rep
     `replaces`: token cũ đang được xoay vòng → đánh dấu đã thay (revoked_at + replaced_by)."""
     lifetime = timedelta(days=settings.refresh_token_expire_days)
     jti, family = secrets.token_hex(16), family or secrets.token_hex(16)
-    db.add(RefreshToken(jti=jti, family=family, user_id=user.id, expires_at=datetime.utcnow() + lifetime))
+    db.add(RefreshToken(jti=jti, family=family, user_id=user.id, expires_at=utcnow() + lifetime))
     if replaces is not None and replaces.revoked_at is None:
-        replaces.revoked_at, replaces.replaced_by = datetime.utcnow(), jti
+        replaces.revoked_at, replaces.replaced_by = utcnow(), jti
     return _encode(user, "refresh", lifetime, {"jti": jti, "fam": family})
 
 
@@ -76,7 +77,7 @@ def revoke_refresh(token: str, db: Session) -> bool:
     if not row:
         return False
     n = db.query(RefreshToken).filter(RefreshToken.family == row.family, RefreshToken.revoked_at.is_(None)).update(
-        {RefreshToken.revoked_at: datetime.utcnow()}, synchronize_session=False)
+        {RefreshToken.revoked_at: utcnow()}, synchronize_session=False)
     return n > 0
 
 
