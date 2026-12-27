@@ -1,7 +1,7 @@
 import hashlib
 import logging
 import secrets
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
@@ -14,6 +14,7 @@ from ..database import get_db
 from ..models import EmailVerification, PasswordReset, User, RefreshToken
 from ..passwords import password_issues
 from ..ratelimit import client_ip, rate_limit
+from ..timeutil import utcnow
 from ..security import create_access_token, create_refresh_token, get_current_user, family_alive, hash_password, refresh_row, revoke_refresh, user_from_token, verify_password
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -58,7 +59,7 @@ def google_login(payload: schemas.GoogleLoginIn, response: Response, db: Session
     """Đăng nhập / đăng ký bằng Google. Email Google đã xác minh nên bỏ qua OTP."""
     claims = google_auth.verify_id_token(payload.credential)
     email = claims["email"].strip().lower()
-    now = datetime.utcnow()
+    now = utcnow()
     linked = db.query(User).filter(User.google_sub == claims["sub"]).first()
     user = linked or db.query(User).filter(User.email == email).first()
     if user:
@@ -102,7 +103,7 @@ def google_link(payload: schemas.GoogleLoginIn, user: User = Depends(get_current
     user.google_sub = claims["sub"]
     user.avatar_url = user.avatar_url or claims.get("picture")
     if claims["email"].strip().lower() == user.email and not user.email_verified:
-        user.email_verified_at = datetime.utcnow()  # cùng email, Google đã xác minh
+        user.email_verified_at = utcnow()  # cùng email, Google đã xác minh
     db.commit()
     db.refresh(user)
     return user
@@ -128,7 +129,7 @@ def register(payload: schemas.UserCreate, request: Request, response: Response, 
     if db.query(User).filter(User.email == payload.email).first():
         raise HTTPException(status.HTTP_409_CONFLICT, "Email đã được đăng ký")
     user = User(email=payload.email, full_name=payload.full_name, hashed_password=hash_password(payload.password),
-                last_login_at=datetime.utcnow())
+                last_login_at=utcnow())
     db.add(user)
     db.commit()
     db.refresh(user)
@@ -150,7 +151,7 @@ def _cooldown_left(db: Session, user: User) -> int:
     last = _latest_code(db, user)
     if not last:
         return 0
-    left = settings.otp_resend_cooldown_seconds - int((datetime.utcnow() - last.created_at).total_seconds())
+    left = settings.otp_resend_cooldown_seconds - int((utcnow() - last.created_at).total_seconds())
     return max(0, left)
 
 
@@ -160,7 +161,7 @@ def _send_verification(db: Session, user: User, background: bool = False) -> boo
     db.query(EmailVerification).filter_by(user_id=user.id).delete()
     code = f"{secrets.randbelow(10**6):06d}"
     db.add(EmailVerification(user_id=user.id, code_hash=_hash_code(code),
-                             expires_at=datetime.utcnow() + timedelta(minutes=settings.otp_expire_minutes)))
+                             expires_at=utcnow() + timedelta(minutes=settings.otp_expire_minutes)))
     db.commit()
     subject, html = mailer.verification_email(user.full_name, code, settings.otp_expire_minutes)
     if background:
@@ -194,7 +195,7 @@ def confirm_verification(payload: schemas.VerifyEmailIn, user: User = Depends(ge
     if user.email_verified:
         return user
     rec = _latest_code(db, user)
-    if not rec or rec.expires_at < datetime.utcnow():
+    if not rec or rec.expires_at < utcnow():
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Mã đã hết hạn, hãy bấm gửi lại mã")
     if rec.attempts >= settings.otp_max_attempts:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Bạn đã nhập sai quá nhiều lần, hãy gửi lại mã mới")
@@ -203,7 +204,7 @@ def confirm_verification(payload: schemas.VerifyEmailIn, user: User = Depends(ge
         db.commit()
         left = settings.otp_max_attempts - rec.attempts
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Mã không đúng (còn {left} lần thử)")
-    user.email_verified_at = datetime.utcnow()
+    user.email_verified_at = utcnow()
     db.query(EmailVerification).filter_by(user_id=user.id).delete()
     db.commit()
     db.refresh(user)
@@ -222,7 +223,7 @@ def login(payload: schemas.UserLogin, response: Response, db: Session = Depends(
         # Cùng một thông báo cho email lạ và tài khoản chỉ có Google: không để lộ email nào đã đăng ký hay đăng ký bằng gì
         verify_password(payload.password, _DUMMY_HASH)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, GENERIC_LOGIN_MSG)
-    now = datetime.utcnow()
+    now = utcnow()
     if user.locked_until and user.locked_until > now:
         left = int((user.locked_until - now).total_seconds() // 60) + 1
         raise HTTPException(status.HTTP_423_LOCKED, f"Tài khoản tạm khóa do đăng nhập sai nhiều lần. Thử lại sau {left} phút hoặc dùng Quên mật khẩu")
@@ -261,14 +262,14 @@ def refresh(request: Request, response: Response, payload: schemas.RefreshIn | N
     # Xoay vòng: mỗi lần gia hạn, token cũ bị thay bằng token mới cùng "family" (chuỗi của một lần đăng nhập).
     row = refresh_row(token, db)
     if row is not None and row.revoked_at is not None:
-        if row.replaced_by and family_alive(db, row.family) and (datetime.utcnow() - row.revoked_at).total_seconds() <= ROTATION_GRACE_SECONDS:
+        if row.replaced_by and family_alive(db, row.family) and (utcnow() - row.revoked_at).total_seconds() <= ROTATION_GRACE_SECONDS:
             # Hai tab / hai request gia hạn gần như cùng lúc bằng cùng token: cho qua, cấp token mới trong cùng chuỗi
             user = user_from_token(token, db, kind="refresh", check_row=False)
             return _issue(user, response, db, family=row.family) if user else bad()
         if row.replaced_by:
             # Token đã được thay từ lâu mà vẫn có người dùng lại → nhiều khả năng bị đánh cắp: thu hồi cả chuỗi
             db.query(RefreshToken).filter(RefreshToken.family == row.family, RefreshToken.revoked_at.is_(None)).update(
-                {RefreshToken.revoked_at: datetime.utcnow()}, synchronize_session=False)
+                {RefreshToken.revoked_at: utcnow()}, synchronize_session=False)
             db.commit()
             logging.getLogger("learnhub.auth").warning("Phát hiện refresh token cũ bị dùng lại (user %s) → thu hồi cả chuỗi", row.user_id)
         return bad()
@@ -291,7 +292,7 @@ def logout(request: Request, response: Response, payload: schemas.RefreshIn | No
 @router.post("/logout-all", response_model=schemas.Token)
 def logout_all(response: Response, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Thu hồi mọi token đã phát hành (mọi thiết bị); trả token mới cho thiết bị hiện tại."""
-    now = datetime.utcnow()
+    now = utcnow()
     user.sessions_revoked_at = now
     db.query(RefreshToken).filter(RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None)).update(
         {RefreshToken.revoked_at: now}, synchronize_session=False)
@@ -352,10 +353,10 @@ def _check_new_password(user: User, new_password: str, current: str | None = Non
 # ---------- quên / đặt lại mật khẩu ----------
 def _set_password(db: Session, user: User, new_password: str) -> None:
     user.hashed_password = hash_password(new_password)
-    user.password_changed_at = datetime.utcnow()
+    user.password_changed_at = utcnow()
     # Thông báo khóa tạm chỉ người dùng "dùng Quên mật khẩu" → đặt mật khẩu mới xong phải đăng nhập được ngay, không chờ hết giờ khóa
     user.failed_login_attempts, user.locked_until = 0, None
-    db.query(PasswordReset).filter_by(user_id=user.id, used_at=None).update({"used_at": datetime.utcnow()})
+    db.query(PasswordReset).filter_by(user_id=user.id, used_at=None).update({"used_at": utcnow()})
     db.commit()
     db.refresh(user)
 
@@ -370,10 +371,10 @@ def forgot_password(payload: schemas.ForgotPasswordIn, request: Request, db: Ses
     user = db.query(User).filter(User.email == payload.email.strip().lower()).first()
     if user and user.is_active:
         recent = db.query(PasswordReset).filter_by(user_id=user.id, used_at=None).order_by(PasswordReset.created_at.desc()).first()
-        if not recent or (datetime.utcnow() - recent.created_at).total_seconds() >= settings.otp_resend_cooldown_seconds:
+        if not recent or (utcnow() - recent.created_at).total_seconds() >= settings.otp_resend_cooldown_seconds:
             token = secrets.token_urlsafe(32)
             db.add(PasswordReset(user_id=user.id, token_hash=_hash_code(token),
-                                 expires_at=datetime.utcnow() + timedelta(minutes=settings.reset_token_expire_minutes)))
+                                 expires_at=utcnow() + timedelta(minutes=settings.reset_token_expire_minutes)))
             db.commit()
             link = f"{settings.frontend_url.rstrip('/')}/reset-password?token={token}"
             subject, html = mailer.reset_password_email(user.full_name, link, settings.reset_token_expire_minutes)
@@ -384,12 +385,12 @@ def forgot_password(payload: schemas.ForgotPasswordIn, request: Request, db: Ses
 @router.post("/reset-password", status_code=status.HTTP_204_NO_CONTENT, dependencies=[rate_limit("reset", 10, 600)])
 def reset_password(payload: schemas.ResetPasswordIn, db: Session = Depends(get_db)):
     rec = db.query(PasswordReset).filter_by(token_hash=_hash_code(payload.token)).first()
-    if not rec or rec.used_at is not None or rec.expires_at < datetime.utcnow():
+    if not rec or rec.used_at is not None or rec.expires_at < utcnow():
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Link đặt lại mật khẩu không hợp lệ hoặc đã hết hạn")
     user = rec.user
     if not user.is_active:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Tài khoản đã bị khóa")
     _set_password(db, user, payload.new_password)
     if not user.email_verified:  # nhận được mail = sở hữu email
-        user.email_verified_at = datetime.utcnow()
+        user.email_verified_at = utcnow()
         db.commit()
