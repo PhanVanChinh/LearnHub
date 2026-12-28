@@ -11,6 +11,7 @@ from ..database import get_db
 from ..models import AiCheckRun, Certificate, ContactMessage, EmailVerification, Enrollment, LessonCompletion, LessonNote, LessonProgress, Order, PasswordReset, QuizAttempt, RefreshToken, Review, User
 from ..ratelimit import rate_limit
 from ..security import get_current_user, verify_password
+from ..timeutil import utcnow
 from .orders import CANCELLED, PENDING
 
 router = APIRouter(prefix="/api/account", tags=["account"])
@@ -29,7 +30,7 @@ def export_user_data(db: Session, user: User) -> dict:
     """Toàn bộ dữ liệu hệ thống đang giữ về một người, dạng dễ đọc. Không gồm hash mật khẩu, token."""
     contacts = db.query(ContactMessage).filter(ContactMessage.user_id == user.id).order_by(ContactMessage.id).all()
     return {
-        "exported_at": _iso(datetime.utcnow()),
+        "exported_at": _iso(utcnow()),
         "note": "Dữ liệu LearnHub lưu về bạn. Mật khẩu chỉ lưu dạng băm và không xuất. Nội dung bạn gửi AI Check không được lưu.",
         "profile": {
             "id": user.id, "email": user.email, "full_name": user.full_name, "role": user.role,
@@ -75,7 +76,7 @@ def export_user_data(db: Session, user: User) -> dict:
 def export_my_data(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """Tải toàn bộ dữ liệu cá nhân (JSON). Header Content-Disposition để trình duyệt lưu thành file."""
     data = export_user_data(db, user)
-    fname = f"learnhub-du-lieu-{user.id}-{datetime.utcnow():%Y%m%d}.json"
+    fname = f"learnhub-du-lieu-{user.id}-{utcnow():%Y%m%d}.json"
     return JSONResponse(data, headers={"Content-Disposition": f'attachment; filename="{fname}"'})
 
 
@@ -87,7 +88,7 @@ def anonymize_user(db: Session, user: User) -> None:
       tin nhắn liên hệ giữ nội dung để phục vụ hỗ trợ nhưng bỏ tên/email.
     - Vô hiệu mọi token, khóa tài khoản, giải phóng email để có thể đăng ký lại.
     """
-    now = datetime.utcnow()
+    now = utcnow()
     uid = user.id
     for model in (Enrollment, LessonCompletion, LessonProgress, LessonNote, QuizAttempt, AiCheckRun, EmailVerification, PasswordReset, Certificate, Review, RefreshToken):
         db.query(model).filter(model.user_id == uid).delete(synchronize_session=False)
@@ -123,7 +124,7 @@ def delete_my_account(payload: schemas.AccountDeleteIn, request: Request, db: Se
 
 def purge_expired_tokens(db: Session) -> int:
     """Dọn mã OTP hết hạn quá 1 ngày và token đặt lại mật khẩu đã dùng / hết hạn quá 7 ngày (giảm dữ liệu lưu không cần thiết)."""
-    now = datetime.utcnow()
+    now = utcnow()
     n = db.query(EmailVerification).filter(EmailVerification.expires_at < now - timedelta(days=1)).delete(synchronize_session=False)
     n += db.query(PasswordReset).filter(or_(PasswordReset.used_at.isnot(None), PasswordReset.expires_at < now - timedelta(days=7))).delete(synchronize_session=False)
     db.commit()

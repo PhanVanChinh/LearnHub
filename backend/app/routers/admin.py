@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session, contains_eager, joinedload
 from .. import audit, images, schemas, storage
 from ..enrollments import ensure_enrollment
 from ..lessons import assign_lesson_ids
-from ..timeutil import to_vn, vn_day_start_utc, vn_today
+from ..timeutil import to_vn, utcnow, vn_day_start_utc, vn_today
 from ..config import settings
 from ..database import get_db
 from ..models import AuditLog, ContactMessage, Course, Enrollment, LessonProgress, Order, Review, User
@@ -192,7 +192,7 @@ def _csv_response(name: str, header: list[str], rows) -> Response:
         w.writerow([_csv_cell(v) for v in r])
     body = "\ufeff" + buf.getvalue()
     return Response(body, media_type="text/csv; charset=utf-8",
-                    headers={"Content-Disposition": f'attachment; filename="learnhub-{name}-{datetime.utcnow():%Y%m%d}.csv"'})
+                    headers={"Content-Disposition": f'attachment; filename="learnhub-{name}-{utcnow():%Y%m%d}.csv"'})
 
 
 def _ts(d: datetime | None) -> str:
@@ -326,7 +326,7 @@ def mark_contact_replied(msg_id: int, request: Request, db: Session = Depends(ge
     if not m:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Không tìm thấy tin nhắn")
     if m.status == "new":
-        m.status, m.replied_at = "replied", datetime.utcnow()
+        m.status, m.replied_at = "replied", utcnow()
     else:
         m.status, m.replied_at = "new", None
     db.commit()
@@ -393,7 +393,7 @@ def confirm_order(order_id: int, payload: schemas.OrderAction, request: Request,
     # Chuyển trạng thái bằng UPDATE có điều kiện: hai request cùng lúc thì chỉ một request đổi được dòng (rowcount=1),
     # request kia nhận 409 thay vì cấp quyền và gửi mail lần hai.
     changed = (db.query(Order).filter(Order.id == o.id, Order.status.in_((PENDING, EXPIRED)))
-               .update({Order.status: PAID, Order.paid_at: datetime.utcnow(), Order.confirmed_by_id: admin.id,
+               .update({Order.status: PAID, Order.paid_at: utcnow(), Order.confirmed_by_id: admin.id,
                         Order.note: payload.note or o.note}, synchronize_session=False))
     if changed != 1:
         db.rollback()
@@ -581,7 +581,7 @@ def update_user(user_id: int, payload: schemas.AdminUserUpdate, request: Request
         user.hashed_password = hash_password(data.pop("password"))
         # Như người dùng tự đổi mật khẩu: token/phiên phát hành trước mốc này hết hiệu lực (kẻ đang chiếm tài khoản bị đá ra),
         # và bỏ khóa đăng nhập tạm để người dùng vào được ngay bằng mật khẩu mới
-        user.password_changed_at = datetime.utcnow()
+        user.password_changed_at = utcnow()
         user.failed_login_attempts, user.locked_until = 0, None
     changed = {k: {"from": getattr(user, k), "to": v} for k, v in data.items() if k in ("role", "is_active", "email")}
     for k, v in data.items():
