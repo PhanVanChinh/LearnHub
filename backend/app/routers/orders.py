@@ -4,7 +4,7 @@ Luồng: tạo đơn → nhận mã đơn + QR chuyển khoản → chuyển ti�
 → Enrollment được tạo, người mua vào học. Đơn chờ quá ORDER_EXPIRE_HOURS tự chuyển expired khi được đọc.
 """
 import secrets
-from datetime import datetime, timedelta
+from datetime import timedelta
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -17,6 +17,7 @@ from ..database import get_db
 from ..models import Course, Enrollment, Order, User
 from ..ratelimit import rate_limit
 from ..security import get_current_user, require_verified
+from ..timeutil import utcnow
 
 router = APIRouter(prefix="/api/orders", tags=["orders"])
 
@@ -34,7 +35,7 @@ def new_code(db: Session) -> str:
 
 def expire_stale(db: Session, orders: list[Order]) -> None:
     """Đánh dấu expired các đơn chờ đã quá hạn (lazy — không cần cron)."""
-    now = datetime.utcnow()
+    now = utcnow()
     changed = False
     for o in orders:
         if o.status == PENDING and o.expires_at < now:
@@ -117,7 +118,7 @@ def create_order(payload: schemas.OrderCreate, db: Session = Depends(get_db), us
     if existing:
         return order_out(existing, detail=True)
     order = Order(code=new_code(db), user_id=user.id, course_id=course.id, amount=course.price,
-                  expires_at=datetime.utcnow() + timedelta(hours=settings.order_expire_hours))
+                  expires_at=utcnow() + timedelta(hours=settings.order_expire_hours))
     db.add(order)
     try:
         db.commit()

@@ -1,5 +1,5 @@
 """AI Check: yêu cầu đăng nhập + xác thực email, giới hạn lượt mỗi ngày theo tài khoản, lưu lịch sử điểm."""
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import func
@@ -11,12 +11,13 @@ from ..database import get_db
 from ..models import AiCheckRun, User
 from ..ratelimit import rate_limit
 from ..security import get_current_user_optional, require_verified
+from ..timeutil import utcnow
 
 router = APIRouter(prefix="/api/ai-check", tags=["ai-check"])
 
 
 def _used_today(db: Session, user: User) -> int:
-    since = datetime.utcnow() - timedelta(hours=24)
+    since = utcnow() - timedelta(hours=24)
     return db.query(func.count(AiCheckRun.id)).filter(AiCheckRun.user_id == user.id, AiCheckRun.created_at >= since).scalar() or 0
 
 

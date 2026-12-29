@@ -1,6 +1,5 @@
 import hashlib
 import threading
-from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy import String, Text, cast, or_
@@ -13,6 +12,7 @@ from ..lessons import lesson_id_at
 from ..models import Course, Enrollment, LessonCompletion, LessonNote, QuizAttempt, User
 from ..ratelimit import rate_limit
 from ..security import get_current_user, get_current_user_optional, require_verified
+from ..timeutil import utcnow
 
 router = APIRouter(prefix="/api/courses", tags=["courses"])
 # Router riêng: /api/media/... không được nằm sau /api/courses/{slug} (sẽ bị coi là slug)
@@ -361,7 +361,7 @@ def save_position(slug: str, payload: schemas.PositionIn, db: Session = Depends(
     if not lid:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Không tìm thấy bài học")
     en = db.query(Enrollment).filter_by(user_id=user.id, course_id=course.id).first()
-    en.last_lesson_id, en.last_seconds, en.last_seen_at = lid, payload.seconds, datetime.utcnow()
+    en.last_lesson_id, en.last_seconds, en.last_seen_at = lid, payload.seconds, utcnow()
     db.commit()
     return _progress(db, user, course)
 

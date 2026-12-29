@@ -1,6 +1,5 @@
 """Đánh giá khóa học (phía người học). Chỉ người đã ghi danh mới đánh giá; một người một đánh giá, sửa được.
 Điểm trung bình chỉ hiển thị khi có đủ MIN_REVIEWS đánh giá để một người không kéo lệch."""
-from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func
@@ -11,6 +10,7 @@ from ..database import get_db
 from ..models import Course, Enrollment, Review, User
 from ..ratelimit import rate_limit
 from ..security import get_current_user_optional, require_verified
+from ..timeutil import utcnow
 
 router = APIRouter(prefix="/api/courses", tags=["reviews"])
 
@@ -68,7 +68,7 @@ def upsert_review(slug: str, payload: schemas.ReviewIn, db: Session = Depends(ge
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Bạn cần ghi danh khóa học trước khi đánh giá")
     r = db.query(Review).filter_by(user_id=user.id, course_id=course.id).first()
     if r:
-        r.rating, r.comment, r.updated_at = payload.rating, payload.comment, datetime.utcnow()
+        r.rating, r.comment, r.updated_at = payload.rating, payload.comment, utcnow()
     else:
         r = Review(user_id=user.id, course_id=course.id, rating=payload.rating, comment=payload.comment)
         db.add(r)
