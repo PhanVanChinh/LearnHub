@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from .database import SessionLocal
 from .models import AiCheckRun, AuditLog, QuizAttempt, RefreshToken
+from .timeutil import utcnow
 
 log = logging.getLogger("learnhub.retention")
 
@@ -32,7 +33,7 @@ def _delete_ids(db: Session, model, ids: list[int]) -> int:
 
 
 def purge_old_data(db: Session, now: datetime | None = None) -> dict[str, int]:
-    now = now or datetime.utcnow()
+    now = now or utcnow()
     out = {}
     ids = [r.id for r in db.query(AuditLog.id).filter(AuditLog.created_at < now - timedelta(days=AUDIT_KEEP_DAYS)).limit(BATCH)]
     out["audit_logs"] = _delete_ids(db, AuditLog, ids)
