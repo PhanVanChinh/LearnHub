@@ -1,5 +1,5 @@
 """Ghi danh / duyệt đơn / đếm lượt xem an toàn khi có thao tác chen ngang."""
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 import pytest
 from sqlalchemy.exc import IntegrityError
@@ -8,6 +8,7 @@ from app.database import SessionLocal
 from app.enrollments import bump_views, ensure_enrollment
 from app.models import Course, Enrollment, Order, User
 from app.routers import orders as orders_router
+from app.timeutil import utcnow
 from tests.test_delete_safety import _admin
 from tests.test_orders import _buyer, _paid_course
 
@@ -72,7 +73,7 @@ def test_two_pending_orders_same_course_rejected_by_db(client):
     try:
         user = db.query(User).filter_by(email="admin@example.com").one()
         course = db.query(Course).filter(Course.price > 0).first()
-        exp = datetime.utcnow() + timedelta(hours=1)
+        exp = utcnow() + timedelta(hours=1)
         db.add(Order(code="LHTEST01", user_id=user.id, course_id=course.id, amount=1, status="cancelled", expires_at=exp))
         db.add(Order(code="LHTEST02", user_id=user.id, course_id=course.id, amount=1, status="pending", expires_at=exp))
         db.commit()
@@ -97,7 +98,7 @@ def test_create_order_race_returns_existing(client, monkeypatch):
         other = SessionLocal()  # "request kia" commit đơn chờ trước khi request này kịp commit
         try:
             cid = other.query(Course).filter_by(slug=course["slug"]).one().id
-            other.add(Order(code="LHRACE01", user_id=uid, course_id=cid, amount=course["price"], expires_at=datetime.utcnow() + timedelta(hours=1)))
+            other.add(Order(code="LHRACE01", user_id=uid, course_id=cid, amount=course["price"], expires_at=utcnow() + timedelta(hours=1)))
             other.commit()
         finally:
             other.close()

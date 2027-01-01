@@ -1,7 +1,8 @@
 """Báo cáo doanh thu theo ngày / khóa và xuất CSV trong trang quản trị."""
 import csv
 import io
-from datetime import datetime
+
+from app.timeutil import utcnow
 
 from tests.test_delete_safety import _admin, _paid_order
 from tests.test_orders import _buyer
@@ -14,7 +15,7 @@ def test_revenue_report(client):
     r = client.get("/api/admin/stats/revenue", params={"days": 7}, headers=admin)
     assert r.status_code == 200, r.text
     d = r.json()
-    assert d["days"] == 7 and len(d["by_day"]) == 7 and d["by_day"][-1]["date"] == datetime.utcnow().date().isoformat()
+    assert d["days"] == 7 and len(d["by_day"]) == 7 and d["by_day"][-1]["date"] == utcnow().date().isoformat()
     assert d["orders"] >= 2 and d["total"] >= 2 * order["amount"]
     today = d["by_day"][-1]
     assert today["orders"] >= 2 and today["revenue"] >= 2 * order["amount"]

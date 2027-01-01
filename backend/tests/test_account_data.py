@@ -38,10 +38,11 @@ def test_export_my_data(client):
 
 
 def test_delete_account_anonymizes(client, monkeypatch):
-    from datetime import datetime, timedelta
+    from datetime import timedelta
 
     from app import google_auth
     from app.config import settings
+    from app.timeutil import utcnow
     from app.database import SessionLocal
     from app.models import ContactMessage, EmailVerification, Enrollment, Order, PasswordReset, User
     from app.routers.account import purge_expired_tokens
@@ -91,10 +92,10 @@ def test_delete_account_anonymizes(client, monkeypatch):
 
     # dọn token hết hạn
     db = SessionLocal()
-    old = datetime.utcnow() - timedelta(days=10)
+    old = utcnow() - timedelta(days=10)
     db.add(EmailVerification(user_id=1, code_hash="x", expires_at=old))
-    db.add(PasswordReset(user_id=1, token_hash="y", expires_at=datetime.utcnow() + timedelta(hours=1), used_at=old))
-    db.add(PasswordReset(user_id=1, token_hash="z", expires_at=datetime.utcnow() + timedelta(hours=1)))  # còn hạn, chưa dùng → giữ
+    db.add(PasswordReset(user_id=1, token_hash="y", expires_at=utcnow() + timedelta(hours=1), used_at=old))
+    db.add(PasswordReset(user_id=1, token_hash="z", expires_at=utcnow() + timedelta(hours=1)))  # còn hạn, chưa dùng → giữ
     db.commit()
     assert purge_expired_tokens(db) >= 2
     assert db.query(PasswordReset).filter_by(token_hash="z").count() == 1 and db.query(PasswordReset).filter_by(token_hash="y").count() == 0

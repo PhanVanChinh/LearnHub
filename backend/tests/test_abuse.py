@@ -1,6 +1,6 @@
 """Chống lạm dụng: rate limit, khóa tạm khi sai mật khẩu, refresh token, đăng xuất mọi thiết bị, captcha."""
 import re
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 import pytest
 
@@ -9,6 +9,7 @@ from app.routers import auth as auth_router
 from app.config import settings
 from app.database import SessionLocal
 from app.models import User
+from app.timeutil import utcnow
 
 PW = "StrongPass2024"  # không chứa "abuse" (tên email) để qua quy tắc mật khẩu
 
@@ -58,7 +59,7 @@ def test_login_lockout(client, account):
     # hết hạn khóa → đăng nhập lại được, bộ đếm reset, last_login_at cập nhật
     db = SessionLocal()
     u = db.query(User).filter_by(email="abuse@example.com").one()
-    u.locked_until = datetime.utcnow() - timedelta(seconds=1)
+    u.locked_until = utcnow() - timedelta(seconds=1)
     db.commit(); db.close()
     r = login(client)
     assert r.status_code == 200
