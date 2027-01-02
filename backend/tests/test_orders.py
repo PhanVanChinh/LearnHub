@@ -1,9 +1,10 @@
 """Đơn hàng khóa trả phí (phía người mua)."""
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from app.config import settings
 from app.database import SessionLocal
 from app.models import Order
+from app.timeutil import utcnow
 from tests.test_api import verify
 
 
@@ -70,7 +71,7 @@ def test_order_expires(client):
     h = _buyer(client, "buyer4@example.com")
     code = client.post("/api/orders", json={"course_slug": _paid_course(client)["slug"]}, headers=h).json()["code"]
     db = SessionLocal()
-    db.query(Order).filter_by(code=code).update({"expires_at": datetime.utcnow() - timedelta(minutes=1)})
+    db.query(Order).filter_by(code=code).update({"expires_at": utcnow() - timedelta(minutes=1)})
     db.commit(); db.close()
     r = client.get(f"/api/orders/{code}", headers=h)
     assert r.json()["status"] == "expired" and r.json()["payment"] is None
@@ -127,7 +128,7 @@ def test_admin_cancel_and_confirm_expired(client):
     # đơn hết hạn nhưng tiền về muộn → vẫn duyệt được
     o2 = client.post("/api/orders", json={"course_slug": paid["slug"]}, headers=h).json()
     db = SessionLocal()
-    db.query(Order).filter_by(code=o2["code"]).update({"expires_at": datetime.utcnow() - timedelta(hours=1)})
+    db.query(Order).filter_by(code=o2["code"]).update({"expires_at": utcnow() - timedelta(hours=1)})
     db.commit(); db.close()
     assert client.get("/api/admin/orders", params={"status": "expired"}, headers=admin).json()["total"] >= 1
     r = client.post(f"/api/admin/orders/{o2['id']}/confirm", json={}, headers=admin)
@@ -185,7 +186,7 @@ def test_cancel_does_not_overwrite_a_just_confirmed_order(client, monkeypatch):
     def mark_paid_behind(order_id):
         db = SessionLocal()
         try:
-            db.query(Order).filter(Order.id == order_id).update({Order.status: "paid", Order.paid_at: datetime.utcnow()})
+            db.query(Order).filter(Order.id == order_id).update({Order.status: "paid", Order.paid_at: utcnow()})
             db.commit()
         finally:
             db.close()

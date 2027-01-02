@@ -1,10 +1,11 @@
 """Index tổ hợp cho truy vấn lịch sử trắc nghiệm có trên DB (kể cả DB cũ qua migrate)."""
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from sqlalchemy import inspect, text
 
 from app.database import SessionLocal
 from app.models import Course, Order, User
+from app.timeutil import utcnow
 
 from app.database import engine, migrate
 
@@ -41,7 +42,7 @@ def test_migrate_merges_duplicate_pending_orders_before_unique_index(client):
     try:
         user = db.query(User).filter_by(email="admin@example.com").one()
         course = db.query(Course).filter(Course.price > 0).first()
-        exp = datetime.utcnow() + timedelta(hours=1)
+        exp = utcnow() + timedelta(hours=1)
         db.add(Order(code="LHDUP001", user_id=user.id, course_id=course.id, amount=1, expires_at=exp))
         db.add(Order(code="LHDUP002", user_id=user.id, course_id=course.id, amount=1, expires_at=exp))
         db.commit()

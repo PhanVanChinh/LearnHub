@@ -1,17 +1,18 @@
 """Dọn dữ liệu cũ: nhật ký > 1 năm, AI Check > 90 ngày, quiz giữ 20 lần gần nhất + lần tốt nhất, refresh token hết hạn/đã thu hồi."""
 import asyncio
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from app import retention
 from app.database import SessionLocal
 from app.models import AiCheckRun, AuditLog, Course, QuizAttempt, RefreshToken, User
 from app.retention import QUIZ_KEEP_PER_LESSON, REVOKED_TOKEN_KEEP_DAYS, purge_old_data
+from app.timeutil import utcnow
 
 
 def test_purge_old_data(client):
     db = SessionLocal()
     try:
-        now = datetime.utcnow()
+        now = utcnow()
         user = db.query(User).filter_by(email="admin@example.com").first()
         course = db.query(Course).first()
         db.add_all([
@@ -39,7 +40,7 @@ def test_purge_old_data(client):
 def test_purge_refresh_tokens_expired_or_long_revoked(client):
     db = SessionLocal()
     try:
-        now = datetime.utcnow()
+        now = utcnow()
         uid = db.query(User).filter_by(email="admin@example.com").first().id
         live = now + timedelta(days=20)
         db.add_all([

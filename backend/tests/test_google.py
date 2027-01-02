@@ -1,6 +1,5 @@
 """Đăng nhập Google: giả lập verify_id_token để không gọi Google thật."""
 import time
-from datetime import datetime
 
 import pytest
 
@@ -8,6 +7,7 @@ from app import google_auth
 from app.config import settings
 from app.database import SessionLocal
 from app.models import User
+from app.timeutil import utcnow
 
 CLAIMS = {"sub": "google-uid-1", "email": "GG.User@gmail.com", "email_verified": True, "name": "Google User", "picture": "https://img/x.png"}
 
@@ -48,7 +48,7 @@ def test_google_new_and_existing_user(client, monkeypatch):
 
     # tài khoản ĐÃ xác thực → liên kết Google giữ nguyên mật khẩu
     client.post("/api/auth/register", json={"email": "verified@example.com", "full_name": "Đã XT", "password": "MatKhau2024"})
-    db = SessionLocal(); vu = db.query(User).filter_by(email="verified@example.com").one(); vu.email_verified_at = datetime.utcnow(); db.commit(); db.close()
+    db = SessionLocal(); vu = db.query(User).filter_by(email="verified@example.com").one(); vu.email_verified_at = utcnow(); db.commit(); db.close()
     monkeypatch.setattr(google_auth, "verify_id_token", lambda cred: {**CLAIMS, "sub": "google-uid-3", "email": "verified@example.com"})
     r = client.post("/api/auth/google", json={"credential": "verified-fake-token-abcdefghij"})
     assert r.status_code == 200 and r.json()["user"]["has_password"] is True
